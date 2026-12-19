@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ボルダリング記録と強化計画</title>
+<style>
+body{font-family:-apple-system,sans-serif;margin:0;background:#f4f4f2;color:#222}
+header{background:#263238;color:#fff;padding:16px}
+main{max-width:760px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+h1{font-size:20px;margin:0}h2{font-size:17px;margin:0 0 8px}
+ul{margin:6px 0;padding-left:20px;line-height:1.7}
+.record img{width:100%;border-radius:8px}
+.meta{color:#666;font-size:13px}
+.tag{display:inline-block;background:#e0f2f1;border-radius:999px;padding:2px 10px;font-size:12px;margin-right:6px}
+</style>
+</head>
+<body>
+<header><h1>ボルダリング記録と強化計画</h1></header>
+<main>
+<section class="card">
+<h2>強くなるためのトレーニング</h2>
+<ul>
+<li><b>登る頻度</b>：週2回を目安に、1回は課題に集中、1回は本数で持久力をつける</li>
+<li><b>指の力</b>：フィンガーボードは無理せず短時間から。痛みが出たら中止</li>
+<li><b>引く力</b>：懸垂・ロックオフで背中と腕を鍛える</li>
+<li><b>体幹</b>：プランクや足上げで、壁から離れない体を作る</li>
+<li><b>足の使い方</b>：足を静かに置く練習。土踏まずの攣り対策に足裏もほぐす</li>
+<li><b>柔軟性</b>：股関節と肩のストレッチで、届く範囲を広げる</li>
+<li><b>休養</b>：指の腱は回復が遅いので、連日登らない</li>
+</ul>
+</section>
+<section class="card">
+<h2>記録</h2>
+<div id="records"></div>
+</section>
+</main>
+<script>
+// 記録はここに追加する。写真は photos/ フォルダに入れる。
+var RECORDS = [
+  // {date:"2026-12-19", gym:"", grade:"不明", cleared:false, memo:"", photo:"photos/example.jpg"}
+];
+var el = document.getElementById("records");
+if (!RECORDS.length) {
+  el.innerHTML = "<p class='meta'>まだ記録がありません。課題の写真を送ってもらえれば、ここに追加します。</p>";
+} else {
+  el.innerHTML = RECORDS.slice().reverse().map(function(r){
+    return "<div class='record'>" +
+      (r.photo ? "<img src='" + r.photo + "' alt='課題の写真'>" : "") +
+      "<p><span class='tag'>" + r.date + "</span>" +
+      (r.gym ? "<span class='tag'>" + r.gym + "</span>" : "") +
+      "<span class='tag'>グレード " + (r.grade || "不明") + "</span>" +
+      "<span class='tag'>" + (r.cleared ? "完登" : "未完登") + "</span></p>" +
+      (r.memo ? "<p>" + r.memo + "</p>" : "") +
+      "</div>";
+  }).join("");
+}
+</script>
+</body>
+</html>
