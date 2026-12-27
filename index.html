@@ -55,6 +55,7 @@ input[type=range]{width:100%}
 <input type="range" id="tol" min="10" max="90" value="40">
 <canvas id="photoCanvas"></canvas>
 <div>
+<button id="clearPhoto" class="sub">写真を消す</button>
 <button id="undoColor" class="sub">色を1つ戻す</button>
 <button id="clearColors" class="sub">色を全部消す</button>
 <button id="savePhoto">加工した写真を保存</button>
@@ -197,6 +198,12 @@ function applyFilter(){
   ctx.putImageData(out,0,0);
 }
 
+document.getElementById("clearPhoto").addEventListener("click", function(){
+  origData = null; pickedColors = [];
+  canvas.width = 0; canvas.height = 0;
+  document.getElementById("photoInput").value = "";
+  renderSwatches();
+});
 document.getElementById("tol").addEventListener("input", applyFilter);
 document.getElementById("undoColor").addEventListener("click", function(){
   pickedColors.pop(); renderSwatches(); applyFilter();
