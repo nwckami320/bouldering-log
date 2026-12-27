@@ -54,6 +54,7 @@ input[type=range]{width:100%}
 <button id="modeColor">同じ色を自動で選ぶ</button>
 <button id="modeTap" class="sub">タップしたホールドだけ残す</button>
 <button id="modeDetect" class="sub">ホールドを検出して選ぶ</button>
+<button id="modeWall" class="sub">壁を選んでホールドを抽出</button>
 </div>
 <p class="meta" id="modeHelp">同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。</p>
 <div id="swatches" style="margin:8px 0"></div>
@@ -98,7 +99,9 @@ var ctx = canvas.getContext("2d");
 var origData = null;      // 元画像のピクセル
 var pickedColors = [];    // 選択した色 [{r,g,b}]
 var seeds = [];           // タップした位置 [{x,y}]（ホールド単位で残す用）
-var mode = "color";       // "color"=同じ色を自動 / "tap"=タップしたホールドだけ / "detect"=検出して選ぶ
+var mode = "color";       // "color"=同じ色を自動 / "tap"=タップしたホールドだけ / "detect"=検出して選ぶ / "wall"=壁を選んで抽出
+var wallColors = [];      // 壁の色 [{r,g,b}]
+var wallMask = null;      // 壁と判定したピクセル
 var detected = [];        // 検出したホールド候補 [{cx,cy,r,mask,selected}]
 var hideCircles = false;  // 保存時に検出の丸を隠す
 var imgW = 0, imgH = 0;
@@ -115,7 +118,7 @@ document.getElementById("photoInput").addEventListener("change", function(e){
     canvas.width = imgW; canvas.height = imgH;
     ctx.drawImage(img, 0, 0, imgW, imgH);
     origData = ctx.getImageData(0, 0, imgW, imgH);
-    pickedColors = []; seeds = []; detected = [];
+    pickedColors = []; seeds = []; detected = []; wallColors = []; wallMask = null;
     if (mode === "detect") detectHolds();
     renderSwatches();
     applyFilter();
@@ -138,7 +141,30 @@ canvas.addEventListener("click", function(e){
     r+=origData.data[i]; g+=origData.data[i+1]; b+=origData.data[i+2]; n++;
   }
   if (!n) return;
-  if (mode === "detect"){
+  if (mode === "wall"){
+    if (!wallMask){
+      // 壁の色を追加して、壁の範囲を決める
+      wallColors.push({r:Math.round(r/n), g:Math.round(g/n), b:Math.round(b/n)});
+      computeWallMask();
+      detectOnWall();
+    } else {
+      // 壁が決まった後は、ホールド候補の選択切り替え／候補外追加
+      var bestW = null, bestDW = 1e18;
+      detected.forEach(function(d){
+        var dx = x - d.cx, dy = y - d.cy, dist = dx*dx + dy*dy;
+        if (dist < bestDW){ bestDW = dist; bestW = d; }
+      });
+      if (bestW && bestDW <= Math.max(bestW.r*bestW.r*2.25, 900)){
+        bestW.selected = !bestW.selected;
+      } else {
+        var tolW = parseInt(document.getElementById("tol").value,10);
+        seeds.push({x:x, y:y});
+        var extraW = floodMask(tolW);
+        detected.push({cx:x, cy:y, r:40, mask:extraW, selected:true});
+        seeds.pop();
+      }
+    }
+  } else if (mode === "detect"){
     // 一番近い検出候補の選択を切り替える
     var best = null, bestD = 1e18;
     detected.forEach(function(d){
@@ -169,9 +195,11 @@ function setMode(m){
   document.getElementById("modeColor").className = (m==="color" ? "" : "sub");
   document.getElementById("modeTap").className = (m==="tap" ? "" : "sub");
   document.getElementById("modeDetect").className = (m==="detect" ? "" : "sub");
+  document.getElementById("modeWall").className = (m==="wall" ? "" : "sub");
   document.getElementById("modeHelp").textContent =
     (m==="color") ? "同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。"
     : (m==="tap") ? "タップしたホールドだけ残す：タップしたホールドだけがカラーで残ります。同じ色でも他のホールドは白黒になります。"
+    : (m==="wall") ? "壁を選んでホールドを抽出：まず壁をタップしてください。壁の上のホールド候補を丸で囲みます。使えるホールドをタップで選ぶと、そのホールドだけカラーで残ります。"
     : "ホールドを検出して選ぶ：写真からホールド候補を自動で探して丸で囲みます。使えるホールドをタップで選ぶと、そのホールドだけカラーで残ります。";
   if (m==="detect" && origData && !detected.length) detectHolds();
   renderSwatches();
@@ -180,6 +208,87 @@ function setMode(m){
 document.getElementById("modeColor").addEventListener("click", function(){ setMode("color"); });
 document.getElementById("modeTap").addEventListener("click", function(){ setMode("tap"); });
 document.getElementById("modeDetect").addEventListener("click", function(){ setMode("detect"); });
+document.getElementById("modeWall").addEventListener("click", function(){ setMode("wall"); });
+
+function computeWallMask(){
+  // 壁の色に近いピクセルを壁として判定する
+  wallMask = null;
+  if (!origData || !wallColors.length) return;
+  var src = origData.data;
+  wallMask = new Uint8Array(imgW*imgH);
+  for (var p=0, i=0; i<src.length; i+=4, p++){
+    for (var k=0;k<wallColors.length;k++){
+      var c = wallColors[k];
+      var dr=src[i]-c.r, dg=src[i+1]-c.g, db=src[i+2]-c.b;
+      if (Math.sqrt(dr*dr+dg*dg+db*db) <= 70){ wallMask[p]=1; break; }
+    }
+  }
+}
+
+function detectOnWall(){
+  // 壁の上の、壁と違う色のかたまりをホールド候補にする
+  detected = [];
+  if (!origData || !wallMask) return;
+  var src = origData.data;
+  var step = 3;
+  var gw = Math.ceil(imgW/step), gh = Math.ceil(imgH/step);
+  var cellWall = new Uint8Array(gw*gh);
+  var cellHold = new Uint8Array(gw*gh);
+  for (var gy=0; gy<gh; gy++) for (var gx=0; gx<gw; gx++){
+    var x = Math.min(imgW-1, gx*step), y = Math.min(imgH-1, gy*step);
+    var p = y*imgW+x;
+    if (wallMask[p]) cellWall[gy*gw+gx]=1;
+  }
+  // 壁に接している、壁でないセルをホールド候補の種にする
+  for (var gy2=0; gy2<gh; gy2++) for (var gx2=0; gx2<gw; gx2++){
+    var idx = gy2*gw+gx2;
+    if (cellWall[idx]) continue;
+    var nearWall = (gx2>0 && cellWall[idx-1]) || (gx2<gw-1 && cellWall[idx+1]) ||
+                   (gy2>0 && cellWall[idx-gw]) || (gy2<gh-1 && cellWall[idx+gw]);
+    if (nearWall) cellHold[idx]=1;
+  }
+  var seen = new Uint8Array(gw*gh);
+  for (var s=0; s<gw*gh; s++){
+    if (!cellHold[s] && cellWall[s]) continue;
+    if (seen[s]) continue;
+    // 壁でないセルのかたまりを集める（壁に接するものだけ）
+    var stack=[s], cells=[], touchesWall=false;
+    seen[s]=1;
+    while (stack.length){
+      var c=stack.pop(); cells.push(c);
+      if (cellHold[c]) touchesWall=true;
+      var cx=c%gw, cy=(c/gw)|0;
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
+        var nx=cx+d[0], ny=cy+d[1];
+        if (nx<0||ny<0||nx>=gw||ny>=gh) return;
+        var q=ny*gw+nx;
+        if (!cellWall[q] && !seen[q]){ seen[q]=1; stack.push(q); }
+      });
+    }
+    if (!touchesWall) continue;
+    if (cells.length < 4 || cells.length > gw*gh*0.12) continue;
+    var sumX=0, sumY=0, minX=1e9, maxX=-1, minY=1e9, maxY=-1;
+    cells.forEach(function(c){
+      var cx=c%gw, cy=(c/gw)|0;
+      sumX+=cx; sumY+=cy;
+      if (cx<minX)minX=cx; if (cx>maxX)maxX=cx;
+      if (cy<minY)minY=cy; if (cy>maxY)maxY=cy;
+    });
+    var mask = new Uint8Array(imgW*imgH);
+    cells.forEach(function(c){
+      var cx=c%gw, cy=(c/gw)|0;
+      for (var dy=0; dy<step; dy++) for (var dx=0; dx<step; dx++){
+        var px=cx*step+dx, py=cy*step+dy;
+        if (px<imgW && py<imgH) mask[py*imgW+px]=1;
+      }
+    });
+    detected.push({
+      cx:(sumX/cells.length)*step, cy:(sumY/cells.length)*step,
+      r:Math.max(maxX-minX, maxY-minY)*step/2 + step,
+      mask:mask, selected:false
+    });
+  }
+}
 
 function detectHolds(){
   // 壁より鮮やかな色のかたまりをホールド候補として探す
@@ -245,11 +354,15 @@ function detectHolds(){
 
 function renderSwatches(){
   var box = document.getElementById("swatches");
-  if (mode === "detect"){
+  if (mode === "wall" && !wallMask){
+    box.innerHTML = "<span class='meta'>まず壁をタップしてください。</span>";
+    return;
+  }
+  if (mode === "detect" || mode === "wall"){
     var sel = detected.filter(function(d){ return d.selected; }).length;
     box.innerHTML = detected.length
       ? "<span class='meta'>検出したホールド候補：" + detected.length + "個／選択中：" + sel + "個</span>"
-      : "<span class='meta'>ホールド候補が見つかりませんでした。写真を選ぶと自動で検出します。</span>";
+      : "<span class='meta'>ホールド候補が見つかりませんでした。</span>";
     return;
   }
   if (mode === "tap"){
@@ -345,7 +458,7 @@ function applyFilter(){
   var dst = out.data;
   var mask = null;
   if (mode==="tap" && seeds.length) mask = floodMask(tol);
-  if (mode==="detect"){
+  if (mode==="detect" || mode==="wall"){
     var anySel = detected.some(function(d){ return d.selected; });
     if (anySel){
       mask = new Uint8Array(imgW*imgH);
@@ -356,7 +469,7 @@ function applyFilter(){
     }
   }
   var nonePicked = (mode==="tap") ? !seeds.length
-    : (mode==="detect") ? !detected.some(function(d){ return d.selected; })
+    : (mode==="detect" || mode==="wall") ? !detected.some(function(d){ return d.selected; })
     : !pickedColors.length;
   for (var p=0, i=0;i<src.length;i+=4, p++){
     var r=src[i], g=src[i+1], b=src[i+2];
@@ -377,7 +490,7 @@ function applyFilter(){
     dst[i+3]=255;
   }
   ctx.putImageData(out,0,0);
-  if (mode==="detect" && !hideCircles){
+  if ((mode==="detect" || mode==="wall") && !hideCircles){
     detected.forEach(function(d){
       ctx.beginPath();
       ctx.arc(d.cx, d.cy, Math.max(d.r, 10), 0, Math.PI*2);
@@ -389,7 +502,7 @@ function applyFilter(){
 }
 
 document.getElementById("clearPhoto").addEventListener("click", function(){
-  origData = null; pickedColors = []; seeds = []; detected = [];
+  origData = null; pickedColors = []; seeds = []; detected = []; wallColors = []; wallMask = null;
   canvas.width = 0; canvas.height = 0;
   document.getElementById("photoInput").value = "";
   renderSwatches();
@@ -397,14 +510,15 @@ document.getElementById("clearPhoto").addEventListener("click", function(){
 document.getElementById("tol").addEventListener("input", applyFilter);
 document.getElementById("undoColor").addEventListener("click", function(){
   if (mode==="tap") seeds.pop();
-  else if (mode==="detect"){
+  else if (mode==="detect" || mode==="wall"){
     for (var i=detected.length-1;i>=0;i--) if (detected[i].selected){ detected[i].selected=false; break; }
   }
   else pickedColors.pop();
   renderSwatches(); applyFilter();
 });
 document.getElementById("clearColors").addEventListener("click", function(){
-  pickedColors=[]; seeds=[];
+  pickedColors=[]; seeds=[]; wallColors=[]; wallMask=null;
+  if (mode==="wall") detected=[];
   detected.forEach(function(d){ d.selected=false; });
   renderSwatches(); applyFilter();
 });
