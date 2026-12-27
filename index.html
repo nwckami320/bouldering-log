@@ -48,7 +48,7 @@ input[type=range]{width:100%}
 </section>
 <section class="card">
 <h2>ホールド色残し加工</h2>
-<p class="meta">写真を選んで、使えるホールドをタップすると、その場所が丸くカラーで残って他が白黒になります。丸の大きさは選べます。あとから丸をタップすると消せます。</p>
+<p class="meta">写真を選んで、使えるホールドをタップすると、その場所が丸くカラーで残って他が白黒になります。丸の大きさは選べます。あとから丸をタップすると選べて、大きさを変えられます。もう一度タップすると消えます。</p>
 <input type="file" id="photoInput" accept="image/*">
 <div style="margin:8px 0">
 <span class="meta">丸の大きさ：</span>
@@ -126,6 +126,13 @@ function currentRadius(){
   return Math.min(imgW, imgH) * pct / 100;
 }
 
+function applySizeToLast(){
+  // サイズを変えたら、最後に選んだ丸の大きさも変える
+  if (spots.length){
+    spots[spots.length-1].r = currentRadius();
+    applyFilter();
+  }
+}
 Array.prototype.forEach.call(document.querySelectorAll(".sizeBtn"), function(btn){
   btn.addEventListener("click", function(){
     var pct = Math.round(parseFloat(btn.dataset.size) * 100);
@@ -134,10 +141,12 @@ Array.prototype.forEach.call(document.querySelectorAll(".sizeBtn"), function(btn
     Array.prototype.forEach.call(document.querySelectorAll(".sizeBtn"), function(b){
       b.className = "sizeBtn" + (b === btn ? "" : " sub");
     });
+    applySizeToLast();
   });
 });
 document.getElementById("sizeRange").addEventListener("input", function(){
   document.getElementById("sizeVal").textContent = this.value;
+  applySizeToLast();
 });
 
 canvas.addEventListener("click", function(e){
@@ -145,11 +154,20 @@ canvas.addEventListener("click", function(e){
   var rect = canvas.getBoundingClientRect();
   var x = (e.clientX - rect.left) / rect.width * imgW;
   var y = (e.clientY - rect.top) / rect.height * imgH;
-  // 既にある丸の中をタップしたら、その丸を消す
+  // 既にある丸の中をタップしたら、その丸を選んでサイズ変更できるようにする
   for (var i = spots.length - 1; i >= 0; i--){
     var dx = x - spots[i].x, dy = y - spots[i].y;
     if (dx*dx + dy*dy <= spots[i].r * spots[i].r){
-      spots.splice(i, 1);
+      if (i === spots.length - 1){
+        // すでに選ばれている丸をもう一度タップしたら消す
+        spots.splice(i, 1);
+      } else {
+        var picked = spots.splice(i, 1)[0];
+        spots.push(picked);
+        var pct = Math.round(picked.r / Math.min(imgW, imgH) * 100);
+        document.getElementById("sizeRange").value = pct;
+        document.getElementById("sizeVal").textContent = pct;
+      }
       renderInfo(); applyFilter();
       return;
     }
