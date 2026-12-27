@@ -57,6 +57,7 @@ input[type=range]{width:100%}
 <button id="modeWall" class="sub">壁を選んでホールドを抽出</button>
 </div>
 <p class="meta" id="modeHelp">同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。</p>
+<button id="wallDone" class="sub" style="display:none">壁の選択を終えてホールドを選ぶ</button>
 <div id="swatches" style="margin:8px 0"></div>
 <label class="meta">色の近さ（<span id="tolVal">25</span>）</label>
 <input type="range" id="tol" min="5" max="60" value="25">
@@ -102,6 +103,7 @@ var seeds = [];           // タップした位置 [{x,y}]（ホールド単位�
 var mode = "color";       // "color"=同じ色を自動 / "tap"=タップしたホールドだけ / "detect"=検出して選ぶ / "wall"=壁を選んで抽出
 var wallColors = [];      // 壁の色 [{r,g,b}]
 var wallMask = null;      // 壁と判定したピクセル
+var wallPicking = true;   // 壁を選んでいる途中か
 var detected = [];        // 検出したホールド候補 [{cx,cy,r,mask,selected}]
 var hideCircles = false;  // 保存時に検出の丸を隠す
 var imgW = 0, imgH = 0;
@@ -118,7 +120,7 @@ document.getElementById("photoInput").addEventListener("change", function(e){
     canvas.width = imgW; canvas.height = imgH;
     ctx.drawImage(img, 0, 0, imgW, imgH);
     origData = ctx.getImageData(0, 0, imgW, imgH);
-    pickedColors = []; seeds = []; detected = []; wallColors = []; wallMask = null;
+    pickedColors = []; seeds = []; detected = []; wallColors = []; wallMask = null; wallPicking = true; wallPicking = true;
     if (mode === "detect") detectHolds();
     renderSwatches();
     applyFilter();
@@ -141,13 +143,12 @@ canvas.addEventListener("click", function(e){
     r+=origData.data[i]; g+=origData.data[i+1]; b+=origData.data[i+2]; n++;
   }
   if (!n) return;
-  if (mode === "wall"){
-    if (!wallMask){
-      // 壁の色を追加して、壁の範囲を決める
-      wallColors.push({r:Math.round(r/n), g:Math.round(g/n), b:Math.round(b/n)});
-      computeWallMask();
-      detectOnWall();
-    } else {
+  if (mode === "wall" && wallPicking){
+    // 壁の色を追加して、壁の範囲を決める（複数箇所タップ可）
+    wallColors.push({r:Math.round(r/n), g:Math.round(g/n), b:Math.round(b/n)});
+    computeWallMask();
+    detectOnWall();
+  } else if (mode === "wall"){
       // 壁が決まった後は、ホールド候補の選択切り替え／候補外追加
       var bestW = null, bestDW = 1e18;
       detected.forEach(function(d){
@@ -163,7 +164,6 @@ canvas.addEventListener("click", function(e){
         detected.push({cx:x, cy:y, r:40, mask:extraW, selected:true});
         seeds.pop();
       }
-    }
   } else if (mode === "detect"){
     // 一番近い検出候補の選択を切り替える
     var best = null, bestD = 1e18;
@@ -202,6 +202,8 @@ function setMode(m){
     : (m==="wall") ? "壁を選んでホールドを抽出：まず壁をタップしてください。壁の上のホールド候補を丸で囲みます。使えるホールドをタップで選ぶと、そのホールドだけカラーで残ります。"
     : "ホールドを検出して選ぶ：写真からホールド候補を自動で探して丸で囲みます。使えるホールドをタップで選ぶと、そのホールドだけカラーで残ります。";
   if (m==="detect" && origData && !detected.length) detectHolds();
+  if (m==="wall"){ wallPicking = true; }
+  document.getElementById("wallDone").style.display = (m==="wall" && wallPicking) ? "" : "none";
   renderSwatches();
   applyFilter();
 }
@@ -209,6 +211,11 @@ document.getElementById("modeColor").addEventListener("click", function(){ setMo
 document.getElementById("modeTap").addEventListener("click", function(){ setMode("tap"); });
 document.getElementById("modeDetect").addEventListener("click", function(){ setMode("detect"); });
 document.getElementById("modeWall").addEventListener("click", function(){ setMode("wall"); });
+document.getElementById("wallDone").addEventListener("click", function(){
+  wallPicking = false;
+  document.getElementById("wallDone").style.display = "none";
+  renderSwatches(); applyFilter();
+});
 
 function computeWallMask(){
   // 壁の色に近いピクセルを壁として判定する
@@ -220,7 +227,7 @@ function computeWallMask(){
     for (var k=0;k<wallColors.length;k++){
       var c = wallColors[k];
       var dr=src[i]-c.r, dg=src[i+1]-c.g, db=src[i+2]-c.b;
-      if (Math.sqrt(dr*dr+dg*dg+db*db) <= 70){ wallMask[p]=1; break; }
+      if (Math.sqrt(dr*dr+dg*dg+db*db) <= 55){ wallMask[p]=1; break; }
     }
   }
 }
@@ -266,7 +273,7 @@ function detectOnWall(){
       });
     }
     if (!touchesWall) continue;
-    if (cells.length < 4 || cells.length > gw*gh*0.12) continue;
+    if (cells.length < 4 || cells.length > gw*gh*0.30) continue;
     var sumX=0, sumY=0, minX=1e9, maxX=-1, minY=1e9, maxY=-1;
     cells.forEach(function(c){
       var cx=c%gw, cy=(c/gw)|0;
@@ -354,8 +361,10 @@ function detectHolds(){
 
 function renderSwatches(){
   var box = document.getElementById("swatches");
-  if (mode === "wall" && !wallMask){
-    box.innerHTML = "<span class='meta'>まず壁をタップしてください。</span>";
+  if (mode === "wall" && wallPicking){
+    box.innerHTML = wallColors.length
+      ? "<span class='meta'>壁を" + wallColors.length + "箇所選択中。明るさの違う壁もタップして追加できます。終わったら下のボタンを押してください。</span>"
+      : "<span class='meta'>まず壁をタップしてください。明るさの違う場所も続けてタップできます。</span>";
     return;
   }
   if (mode === "detect" || mode === "wall"){
@@ -502,7 +511,7 @@ function applyFilter(){
 }
 
 document.getElementById("clearPhoto").addEventListener("click", function(){
-  origData = null; pickedColors = []; seeds = []; detected = []; wallColors = []; wallMask = null;
+  origData = null; pickedColors = []; seeds = []; detected = []; wallColors = []; wallMask = null; wallPicking = true;
   canvas.width = 0; canvas.height = 0;
   document.getElementById("photoInput").value = "";
   renderSwatches();
@@ -517,7 +526,7 @@ document.getElementById("undoColor").addEventListener("click", function(){
   renderSwatches(); applyFilter();
 });
 document.getElementById("clearColors").addEventListener("click", function(){
-  pickedColors=[]; seeds=[]; wallColors=[]; wallMask=null;
+  pickedColors=[]; seeds=[]; wallColors=[]; wallMask=null; wallPicking=true;
   if (mode==="wall") detected=[];
   detected.forEach(function(d){ d.selected=false; });
   renderSwatches(); applyFilter();
