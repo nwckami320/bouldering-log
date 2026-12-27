@@ -59,6 +59,19 @@ input[type=range]{width:100%}
 </div>
 <label class="meta">大きさの微調整（<span id="sizeVal">6</span>%）</label>
 <input type="range" id="sizeRange" min="1" max="20" value="6">
+<label class="meta">横の伸び（<span id="rxVal">100</span>%）</label>
+<input type="range" id="rxRange" min="30" max="300" value="100">
+<label class="meta">縦の伸び（<span id="ryVal">100</span>%）</label>
+<input type="range" id="ryRange" min="30" max="300" value="100">
+<label class="meta">角度（<span id="rotVal">0</span>°）</label>
+<input type="range" id="rotRange" min="-90" max="90" value="0">
+<div style="margin:8px 0">
+<span class="meta">場所の微調整：</span>
+<button class="sub" id="moveLeft">←</button>
+<button class="sub" id="moveRight">→</button>
+<button class="sub" id="moveUp">↑</button>
+<button class="sub" id="moveDown">↓</button>
+</div>
 <div id="swatches" style="margin:8px 0"></div>
 <canvas id="photoCanvas"></canvas>
 <div>
@@ -97,7 +110,7 @@ if (!RECORDS.length) {
 var canvas = document.getElementById("photoCanvas");
 var ctx = canvas.getContext("2d");
 var origData = null;
-var spots = [];        // {x, y, r} タップした場所と丸の半径
+var spots = [];        // {x, y, r, rx, ry, rot} 場所・大きさ・横縦の伸び・角度
 var imgW = 0, imgH = 0;
 var hideCircles = false;
 
@@ -121,6 +134,25 @@ document.getElementById("photoInput").addEventListener("change", function(e){
   img.src = URL.createObjectURL(file);
 });
 
+function insideSpot(s, x, y){
+  var dx = x - s.x, dy = y - s.y;
+  var rad = -(s.rot || 0) * Math.PI / 180;
+  var lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+  var ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+  var a = s.r * (s.rx || 1), b = s.r * (s.ry || 1);
+  return (lx*lx)/(a*a) + (ly*ly)/(b*b) <= 1;
+}
+function syncSliders(s){
+  var pct = Math.round(s.r / Math.min(imgW, imgH) * 100);
+  document.getElementById("sizeRange").value = pct;
+  document.getElementById("sizeVal").textContent = pct;
+  document.getElementById("rxRange").value = Math.round((s.rx||1)*100);
+  document.getElementById("rxVal").textContent = Math.round((s.rx||1)*100);
+  document.getElementById("ryRange").value = Math.round((s.ry||1)*100);
+  document.getElementById("ryVal").textContent = Math.round((s.ry||1)*100);
+  document.getElementById("rotRange").value = s.rot || 0;
+  document.getElementById("rotVal").textContent = s.rot || 0;
+}
 function currentRadius(){
   var pct = parseInt(document.getElementById("sizeRange").value, 10);
   return Math.min(imgW, imgH) * pct / 100;
@@ -148,6 +180,25 @@ document.getElementById("sizeRange").addEventListener("input", function(){
   document.getElementById("sizeVal").textContent = this.value;
   applySizeToLast();
 });
+[["rxRange","rxVal","rx"],["ryRange","ryVal","ry"],["rotRange","rotVal","rot"]].forEach(function(cfg){
+  document.getElementById(cfg[0]).addEventListener("input", function(){
+    document.getElementById(cfg[1]).textContent = this.value;
+    if (spots.length){
+      var s = spots[spots.length-1];
+      s[cfg[2]] = (cfg[2]==="rot") ? parseInt(this.value,10) : parseInt(this.value,10)/100;
+      applyFilter();
+    }
+  });
+});
+[["moveLeft",-1,0],["moveRight",1,0],["moveUp",0,-1],["moveDown",0,1]].forEach(function(cfg){
+  document.getElementById(cfg[0]).addEventListener("click", function(){
+    if (!spots.length) return;
+    var s = spots[spots.length-1];
+    var step = Math.max(2, Math.min(imgW,imgH)*0.01);
+    s.x += cfg[1]*step; s.y += cfg[2]*step;
+    applyFilter();
+  });
+});
 
 canvas.addEventListener("click", function(e){
   if (!origData) return;
@@ -156,23 +207,23 @@ canvas.addEventListener("click", function(e){
   var y = (e.clientY - rect.top) / rect.height * imgH;
   // 既にある丸の中をタップしたら、その丸を選んでサイズ変更できるようにする
   for (var i = spots.length - 1; i >= 0; i--){
-    var dx = x - spots[i].x, dy = y - spots[i].y;
-    if (dx*dx + dy*dy <= spots[i].r * spots[i].r){
+    if (insideSpot(spots[i], x, y)){
       if (i === spots.length - 1){
         // すでに選ばれている丸をもう一度タップしたら消す
         spots.splice(i, 1);
       } else {
         var picked = spots.splice(i, 1)[0];
         spots.push(picked);
-        var pct = Math.round(picked.r / Math.min(imgW, imgH) * 100);
-        document.getElementById("sizeRange").value = pct;
-        document.getElementById("sizeVal").textContent = pct;
+        syncSliders(picked);
       }
       renderInfo(); applyFilter();
       return;
     }
   }
-  spots.push({x:x, y:y, r:currentRadius()});
+  spots.push({x:x, y:y, r:currentRadius(),
+    rx:parseInt(document.getElementById("rxRange").value,10)/100,
+    ry:parseInt(document.getElementById("ryRange").value,10)/100,
+    rot:parseInt(document.getElementById("rotRange").value,10)});
   renderInfo(); applyFilter();
 });
 
@@ -194,8 +245,7 @@ function applyFilter(){
     if (!keep){
       var x = p % imgW, y = (p / imgW) | 0;
       for (var k=0;k<spots.length;k++){
-        var dx = x - spots[k].x, dy = y - spots[k].y;
-        if (dx*dx + dy*dy <= spots[k].r * spots[k].r){ keep = true; break; }
+        if (insideSpot(spots[k], x, y)){ keep = true; break; }
       }
     }
     if (keep){
@@ -210,7 +260,7 @@ function applyFilter(){
   if (!hideCircles){
     spots.forEach(function(s){
       ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+      ctx.ellipse(s.x, s.y, s.r*(s.rx||1), s.r*(s.ry||1), (s.rot||0)*Math.PI/180, 0, Math.PI*2);
       ctx.lineWidth = Math.max(2, imgW/300);
       ctx.strokeStyle = "rgba(0,200,83,0.9)";
       ctx.stroke();
