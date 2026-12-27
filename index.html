@@ -209,6 +209,8 @@ function floodMask(tol){
   seeds.forEach(function(seed){
     var si = (seed.y*imgW+seed.x)*4;
     var base = {r:src[si], g:src[si+1], b:src[si+2]};
+    // 隣のピクセルとの色の差が小さい範囲だけ広げる（壁への漏れ防止）
+    var stepTol = Math.max(12, tol * 0.8);
     var stack = [seed.y*imgW+seed.x];
     var seen = new Uint8Array(imgW*imgH);
     while (stack.length){
@@ -219,10 +221,17 @@ function floodMask(tol){
       if (!colorMatch(src[i],src[i+1],src[i+2],base,tol)) continue;
       mask[p] = 1;
       var x = p % imgW, y = (p / imgW) | 0;
-      if (x>0) stack.push(p-1);
-      if (x<imgW-1) stack.push(p+1);
-      if (y>0) stack.push(p-imgW);
-      if (y<imgH-1) stack.push(p+imgW);
+      var nb = [];
+      if (x>0) nb.push(p-1);
+      if (x<imgW-1) nb.push(p+1);
+      if (y>0) nb.push(p-imgW);
+      if (y<imgH-1) nb.push(p+imgW);
+      nb.forEach(function(q){
+        if (seen[q]) return;
+        var j = q*4;
+        var dr=src[j]-src[i], dg=src[j+1]-src[i+1], db=src[j+2]-src[i+2];
+        if (Math.sqrt(dr*dr+dg*dg+db*db) <= stepTol) stack.push(q);
+      });
     }
   });
   return mask;
