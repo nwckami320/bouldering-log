@@ -14,6 +14,12 @@ ul{margin:6px 0;padding-left:20px;line-height:1.7}
 .record img{width:100%;border-radius:8px}
 .meta{color:#666;font-size:13px}
 .tag{display:inline-block;background:#e0f2f1;border-radius:999px;padding:2px 10px;font-size:12px;margin-right:6px}
+button{background:#263238;color:#fff;border:none;border-radius:8px;padding:10px 16px;font-size:15px;margin:4px 4px 4px 0}
+button.sub{background:#eceff1;color:#222}
+input[type=range]{width:100%}
+#photoCanvas{width:100%;border-radius:8px;touch-action:manipulation}
+.swatch{display:inline-block;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #bbb;margin:4px;vertical-align:middle;cursor:pointer}
+.swatch.sel{box-shadow:0 0 0 3px #263238}
 </style>
 </head>
 <body>
@@ -41,6 +47,20 @@ ul{margin:6px 0;padding-left:20px;line-height:1.7}
 </ul>
 </section>
 <section class="card">
+<h2>ホールド色残し加工</h2>
+<p class="meta">写真を選んで、使えるホールドをタップすると、その色だけカラーで残して他を白黒にします。色が違うホールドも、タップで追加できます。</p>
+<input type="file" id="photoInput" accept="image/*">
+<div id="swatches" style="margin:8px 0"></div>
+<label class="meta">色の近さ（<span id="tolVal">40</span>）</label>
+<input type="range" id="tol" min="10" max="90" value="40">
+<canvas id="photoCanvas"></canvas>
+<div>
+<button id="undoColor" class="sub">色を1つ戻す</button>
+<button id="clearColors" class="sub">色を全部消す</button>
+<button id="savePhoto">加工した写真を保存</button>
+</div>
+</section>
+<section class="card">
 <h2>記録</h2>
 <div id="records"></div>
 </section>
@@ -65,6 +85,133 @@ if (!RECORDS.length) {
       "</div>";
   }).join("");
 }
+// ---- ホールド色残し加工 ----
+var canvas = document.getElementById("photoCanvas");
+var ctx = canvas.getContext("2d");
+var origData = null;      // 元画像のピクセル
+var pickedColors = [];    // 選択した色 [{r,g,b}]
+var imgW = 0, imgH = 0;
+
+document.getElementById("photoInput").addEventListener("change", function(e){
+  var file = e.target.files[0];
+  if (!file) return;
+  var img = new Image();
+  img.onload = function(){
+    var maxSide = 1600;
+    var scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    imgW = Math.round(img.width * scale);
+    imgH = Math.round(img.height * scale);
+    canvas.width = imgW; canvas.height = imgH;
+    ctx.drawImage(img, 0, 0, imgW, imgH);
+    origData = ctx.getImageData(0, 0, imgW, imgH);
+    pickedColors = [];
+    renderSwatches();
+    applyFilter();
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(file);
+});
+
+canvas.addEventListener("click", function(e){
+  if (!origData) return;
+  var rect = canvas.getBoundingClientRect();
+  var x = Math.floor((e.clientX - rect.left) / rect.width * imgW);
+  var y = Math.floor((e.clientY - rect.top) / rect.height * imgH);
+  // タップ位置の周囲5x5の平均色を拾う
+  var r=0,g=0,b=0,n=0;
+  for (var dy=-2; dy<=2; dy++) for (var dx=-2; dx<=2; dx++){
+    var px=x+dx, py=y+dy;
+    if (px<0||py<0||px>=imgW||py>=imgH) continue;
+    var i=(py*imgW+px)*4;
+    r+=origData.data[i]; g+=origData.data[i+1]; b+=origData.data[i+2]; n++;
+  }
+  if (!n) return;
+  pickedColors.push({r:Math.round(r/n), g:Math.round(g/n), b:Math.round(b/n)});
+  renderSwatches();
+  applyFilter();
+});
+
+function renderSwatches(){
+  var box = document.getElementById("swatches");
+  if (!pickedColors.length){
+    box.innerHTML = "<span class='meta'>まだ色が選ばれていません。ホールドをタップしてください。</span>";
+    return;
+  }
+  box.innerHTML = pickedColors.map(function(c,idx){
+    return "<span class='swatch' title='タップで削除' data-idx='"+idx+"' style='background:rgb("+c.r+","+c.g+","+c.b+")'></span>";
+  }).join("") + "<span class='meta'>丸をタップするとその色を削除</span>";
+  Array.prototype.forEach.call(box.querySelectorAll(".swatch"), function(s){
+    s.addEventListener("click", function(){
+      pickedColors.splice(parseInt(s.dataset.idx,10),1);
+      renderSwatches(); applyFilter();
+    });
+  });
+}
+
+function hueDist(r1,g1,b1,r2,g2,b2){
+  // 色相の差（0〜180）。彩度が低い色同士はRGB距離で判定
+  function hue(r,g,b){
+    var mx=Math.max(r,g,b), mn=Math.min(r,g,b), d=mx-mn;
+    if (!d) return -1;
+    var h;
+    if (mx===r) h=((g-b)/d)%6; else if (mx===g) h=(b-r)/d+2; else h=(r-g)/d+4;
+    h*=60; if (h<0) h+=360;
+    return h;
+  }
+  function sat(r,g,b){
+    var mx=Math.max(r,g,b), mn=Math.min(r,g,b);
+    return mx===0?0:(mx-mn)/mx;
+  }
+  var s1=sat(r1,g1,b1), s2=sat(r2,g2,b2);
+  if (s1<0.15 || s2<0.15){
+    var dr=r1-r2, dg=g1-g2, db=b1-b2;
+    return Math.sqrt(dr*dr+dg*dg+db*db)/2.55; // 0〜100程度に換算
+  }
+  var dh=Math.abs(hue(r1,g1,b1)-hue(r2,g2,b2));
+  if (dh>180) dh=360-dh;
+  return dh;
+}
+
+function applyFilter(){
+  if (!origData) return;
+  var tol = parseInt(document.getElementById("tol").value,10);
+  document.getElementById("tolVal").textContent = tol;
+  var src = origData.data;
+  var out = ctx.createImageData(imgW, imgH);
+  var dst = out.data;
+  for (var i=0;i<src.length;i+=4){
+    var r=src[i], g=src[i+1], b=src[i+2];
+    var keep = false;
+    for (var k=0;k<pickedColors.length;k++){
+      var c=pickedColors[k];
+      if (hueDist(r,g,b,c.r,c.g,c.b) <= tol){ keep=true; break; }
+    }
+    if (keep || !pickedColors.length){
+      dst[i]=r; dst[i+1]=g; dst[i+2]=b;
+    } else {
+      var gray = Math.round(0.299*r + 0.587*g + 0.114*b);
+      dst[i]=gray; dst[i+1]=gray; dst[i+2]=gray;
+    }
+    dst[i+3]=255;
+  }
+  ctx.putImageData(out,0,0);
+}
+
+document.getElementById("tol").addEventListener("input", applyFilter);
+document.getElementById("undoColor").addEventListener("click", function(){
+  pickedColors.pop(); renderSwatches(); applyFilter();
+});
+document.getElementById("clearColors").addEventListener("click", function(){
+  pickedColors=[]; renderSwatches(); applyFilter();
+});
+document.getElementById("savePhoto").addEventListener("click", function(){
+  if (!origData) return;
+  var a=document.createElement("a");
+  a.download="bouldering-hold.jpg";
+  a.href=canvas.toDataURL("image/jpeg",0.92);
+  a.click();
+});
+renderSwatches();
 </script>
 </body>
 </html>
