@@ -74,6 +74,17 @@ input[type=range]{width:100%}
 </div>
 <div id="swatches" style="margin:8px 0"></div>
 <canvas id="photoCanvas"></canvas>
+<div style="margin:8px 0">
+<span class="meta">選んだ丸の大きさ：</span>
+<button class="sizeBtn2 sub" data-size="0.03">小</button>
+<button class="sizeBtn2 sub" data-size="0.06">中</button>
+<button class="sizeBtn2 sub" data-size="0.10">大</button>
+<button class="sizeBtn2 sub" data-size="0.15">特大</button>
+<button class="sub" id="moveLeft2">←</button>
+<button class="sub" id="moveRight2">→</button>
+<button class="sub" id="moveUp2">↑</button>
+<button class="sub" id="moveDown2">↓</button>
+</div>
 <div>
 <button id="clearPhoto" class="sub">写真を消す</button>
 <button id="undoColor" class="sub">1つ戻す</button>
@@ -190,7 +201,16 @@ document.getElementById("sizeRange").addEventListener("input", function(){
     }
   });
 });
-[["moveLeft",-1,0],["moveRight",1,0],["moveUp",0,-1],["moveDown",0,1]].forEach(function(cfg){
+Array.prototype.forEach.call(document.querySelectorAll(".sizeBtn2"), function(btn){
+  btn.addEventListener("click", function(){
+    var pct = Math.round(parseFloat(btn.dataset.size) * 100);
+    document.getElementById("sizeRange").value = pct;
+    document.getElementById("sizeVal").textContent = pct;
+    applySizeToLast();
+  });
+});
+[["moveLeft",-1,0],["moveRight",1,0],["moveUp",0,-1],["moveDown",0,1],
+ ["moveLeft2",-1,0],["moveRight2",1,0],["moveUp2",0,-1],["moveDown2",0,1]].forEach(function(cfg){
   document.getElementById(cfg[0]).addEventListener("click", function(){
     if (!spots.length) return;
     var s = spots[spots.length-1];
