@@ -50,14 +50,19 @@ input[type=range]{width:100%}
 <h2>ホールド色残し加工</h2>
 <p class="meta">写真を選んで、使えるホールドをタップすると、その色だけカラーで残して他を白黒にします。色が違うホールドも、タップで追加できます。</p>
 <input type="file" id="photoInput" accept="image/*">
+<div style="margin:8px 0">
+<button id="modeColor">同じ色を自動で選ぶ</button>
+<button id="modeTap" class="sub">タップしたホールドだけ残す</button>
+</div>
+<p class="meta" id="modeHelp">同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。</p>
 <div id="swatches" style="margin:8px 0"></div>
 <label class="meta">色の近さ（<span id="tolVal">25</span>）</label>
 <input type="range" id="tol" min="5" max="60" value="25">
 <canvas id="photoCanvas"></canvas>
 <div>
 <button id="clearPhoto" class="sub">写真を消す</button>
-<button id="undoColor" class="sub">色を1つ戻す</button>
-<button id="clearColors" class="sub">色を全部消す</button>
+<button id="undoColor" class="sub">1つ戻す</button>
+<button id="clearColors" class="sub">選択を全部消す</button>
 <button id="savePhoto">加工した写真を保存</button>
 </div>
 </section>
@@ -91,6 +96,8 @@ var canvas = document.getElementById("photoCanvas");
 var ctx = canvas.getContext("2d");
 var origData = null;      // 元画像のピクセル
 var pickedColors = [];    // 選択した色 [{r,g,b}]
+var seeds = [];           // タップした位置 [{x,y}]（ホールド単位で残す用）
+var mode = "color";       // "color"=同じ色を自動 / "tap"=タップしたホールドだけ
 var imgW = 0, imgH = 0;
 
 document.getElementById("photoInput").addEventListener("change", function(e){
@@ -105,7 +112,7 @@ document.getElementById("photoInput").addEventListener("change", function(e){
     canvas.width = imgW; canvas.height = imgH;
     ctx.drawImage(img, 0, 0, imgW, imgH);
     origData = ctx.getImageData(0, 0, imgW, imgH);
-    pickedColors = [];
+    pickedColors = []; seeds = [];
     renderSwatches();
     applyFilter();
     URL.revokeObjectURL(img.src);
@@ -127,13 +134,36 @@ canvas.addEventListener("click", function(e){
     r+=origData.data[i]; g+=origData.data[i+1]; b+=origData.data[i+2]; n++;
   }
   if (!n) return;
-  pickedColors.push({r:Math.round(r/n), g:Math.round(g/n), b:Math.round(b/n)});
+  if (mode === "tap"){
+    seeds.push({x:x, y:y});
+  } else {
+    pickedColors.push({r:Math.round(r/n), g:Math.round(g/n), b:Math.round(b/n)});
+  }
   renderSwatches();
   applyFilter();
 });
 
+function setMode(m){
+  mode = m;
+  document.getElementById("modeColor").className = (m==="color" ? "" : "sub");
+  document.getElementById("modeTap").className = (m==="tap" ? "" : "sub");
+  document.getElementById("modeHelp").textContent = (m==="color")
+    ? "同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。"
+    : "タップしたホールドだけ残す：タップしたホールドだけがカラーで残ります。同じ色でも他のホールドは白黒になります。";
+  renderSwatches();
+  applyFilter();
+}
+document.getElementById("modeColor").addEventListener("click", function(){ setMode("color"); });
+document.getElementById("modeTap").addEventListener("click", function(){ setMode("tap"); });
+
 function renderSwatches(){
   var box = document.getElementById("swatches");
+  if (mode === "tap"){
+    box.innerHTML = seeds.length
+      ? "<span class='meta'>タップしたホールド：" + seeds.length + "個</span>"
+      : "<span class='meta'>まだ選ばれていません。残したいホールドをタップしてください。</span>";
+    return;
+  }
   if (!pickedColors.length){
     box.innerHTML = "<span class='meta'>まだ色が選ばれていません。ホールドをタップしてください。</span>";
     return;
@@ -172,6 +202,32 @@ function colorMatch(r,g,b,c,tol){
   return dh <= tol;
 }
 
+function floodMask(tol){
+  // タップ位置から、色が近い隣接ピクセルへ広げてホールドの範囲を求める
+  var src = origData.data;
+  var mask = new Uint8Array(imgW*imgH);
+  seeds.forEach(function(seed){
+    var si = (seed.y*imgW+seed.x)*4;
+    var base = {r:src[si], g:src[si+1], b:src[si+2]};
+    var stack = [seed.y*imgW+seed.x];
+    var seen = new Uint8Array(imgW*imgH);
+    while (stack.length){
+      var p = stack.pop();
+      if (seen[p]) continue;
+      seen[p] = 1;
+      var i = p*4;
+      if (!colorMatch(src[i],src[i+1],src[i+2],base,tol)) continue;
+      mask[p] = 1;
+      var x = p % imgW, y = (p / imgW) | 0;
+      if (x>0) stack.push(p-1);
+      if (x<imgW-1) stack.push(p+1);
+      if (y>0) stack.push(p-imgW);
+      if (y<imgH-1) stack.push(p+imgW);
+    }
+  });
+  return mask;
+}
+
 function applyFilter(){
   if (!origData) return;
   var tol = parseInt(document.getElementById("tol").value,10);
@@ -179,14 +235,19 @@ function applyFilter(){
   var src = origData.data;
   var out = ctx.createImageData(imgW, imgH);
   var dst = out.data;
-  for (var i=0;i<src.length;i+=4){
+  var mask = (mode==="tap" && seeds.length) ? floodMask(tol) : null;
+  var nonePicked = (mode==="tap") ? !seeds.length : !pickedColors.length;
+  for (var p=0, i=0;i<src.length;i+=4, p++){
     var r=src[i], g=src[i+1], b=src[i+2];
     var keep = false;
-    for (var k=0;k<pickedColors.length;k++){
-      var c=pickedColors[k];
-      if (colorMatch(r,g,b,c,tol)){ keep=true; break; }
+    if (mask){
+      keep = !!mask[p];
+    } else if (mode==="color") {
+      for (var k=0;k<pickedColors.length;k++){
+        if (colorMatch(r,g,b,pickedColors[k],tol)){ keep=true; break; }
+      }
     }
-    if (keep || !pickedColors.length){
+    if (keep || nonePicked){
       dst[i]=r; dst[i+1]=g; dst[i+2]=b;
     } else {
       var gray = Math.round(0.299*r + 0.587*g + 0.114*b);
@@ -198,17 +259,18 @@ function applyFilter(){
 }
 
 document.getElementById("clearPhoto").addEventListener("click", function(){
-  origData = null; pickedColors = [];
+  origData = null; pickedColors = []; seeds = [];
   canvas.width = 0; canvas.height = 0;
   document.getElementById("photoInput").value = "";
   renderSwatches();
 });
 document.getElementById("tol").addEventListener("input", applyFilter);
 document.getElementById("undoColor").addEventListener("click", function(){
-  pickedColors.pop(); renderSwatches(); applyFilter();
+  if (mode==="tap") seeds.pop(); else pickedColors.pop();
+  renderSwatches(); applyFilter();
 });
 document.getElementById("clearColors").addEventListener("click", function(){
-  pickedColors=[]; renderSwatches(); applyFilter();
+  pickedColors=[]; seeds=[]; renderSwatches(); applyFilter();
 });
 document.getElementById("savePhoto").addEventListener("click", function(){
   if (!origData) return;
