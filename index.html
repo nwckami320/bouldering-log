@@ -53,6 +53,7 @@ input[type=range]{width:100%}
 <div style="margin:8px 0">
 <button id="modeColor">同じ色を自動で選ぶ</button>
 <button id="modeTap" class="sub">タップしたホールドだけ残す</button>
+<button id="modeDetect" class="sub">ホールドを検出して選ぶ</button>
 </div>
 <p class="meta" id="modeHelp">同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。</p>
 <div id="swatches" style="margin:8px 0"></div>
@@ -97,7 +98,9 @@ var ctx = canvas.getContext("2d");
 var origData = null;      // 元画像のピクセル
 var pickedColors = [];    // 選択した色 [{r,g,b}]
 var seeds = [];           // タップした位置 [{x,y}]（ホールド単位で残す用）
-var mode = "color";       // "color"=同じ色を自動 / "tap"=タップしたホールドだけ
+var mode = "color";       // "color"=同じ色を自動 / "tap"=タップしたホールドだけ / "detect"=検出して選ぶ
+var detected = [];        // 検出したホールド候補 [{cx,cy,r,mask,selected}]
+var hideCircles = false;  // 保存時に検出の丸を隠す
 var imgW = 0, imgH = 0;
 
 document.getElementById("photoInput").addEventListener("change", function(e){
@@ -112,7 +115,8 @@ document.getElementById("photoInput").addEventListener("change", function(e){
     canvas.width = imgW; canvas.height = imgH;
     ctx.drawImage(img, 0, 0, imgW, imgH);
     origData = ctx.getImageData(0, 0, imgW, imgH);
-    pickedColors = []; seeds = [];
+    pickedColors = []; seeds = []; detected = [];
+    if (mode === "detect") detectHolds();
     renderSwatches();
     applyFilter();
     URL.revokeObjectURL(img.src);
@@ -134,7 +138,17 @@ canvas.addEventListener("click", function(e){
     r+=origData.data[i]; g+=origData.data[i+1]; b+=origData.data[i+2]; n++;
   }
   if (!n) return;
-  if (mode === "tap"){
+  if (mode === "detect"){
+    // 一番近い検出候補の選択を切り替える
+    var best = null, bestD = 1e18;
+    detected.forEach(function(d){
+      var dx = x - d.cx, dy = y - d.cy, dist = dx*dx + dy*dy;
+      if (dist < bestD){ bestD = dist; best = d; }
+    });
+    if (best && bestD <= Math.max(best.r*best.r*2.25, 900)){
+      best.selected = !best.selected;
+    }
+  } else if (mode === "tap"){
     seeds.push({x:x, y:y});
   } else {
     pickedColors.push({r:Math.round(r/n), g:Math.round(g/n), b:Math.round(b/n)});
@@ -147,17 +161,85 @@ function setMode(m){
   mode = m;
   document.getElementById("modeColor").className = (m==="color" ? "" : "sub");
   document.getElementById("modeTap").className = (m==="tap" ? "" : "sub");
-  document.getElementById("modeHelp").textContent = (m==="color")
-    ? "同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。"
-    : "タップしたホールドだけ残す：タップしたホールドだけがカラーで残ります。同じ色でも他のホールドは白黒になります。";
+  document.getElementById("modeDetect").className = (m==="detect" ? "" : "sub");
+  document.getElementById("modeHelp").textContent =
+    (m==="color") ? "同じ色を自動で選ぶ：ホールドをタップすると、写真全体で同じ色のホールドがカラーで残ります。"
+    : (m==="tap") ? "タップしたホールドだけ残す：タップしたホールドだけがカラーで残ります。同じ色でも他のホールドは白黒になります。"
+    : "ホールドを検出して選ぶ：写真からホールド候補を自動で探して丸で囲みます。使えるホールドをタップで選ぶと、そのホールドだけカラーで残ります。";
+  if (m==="detect" && origData && !detected.length) detectHolds();
   renderSwatches();
   applyFilter();
 }
 document.getElementById("modeColor").addEventListener("click", function(){ setMode("color"); });
 document.getElementById("modeTap").addEventListener("click", function(){ setMode("tap"); });
+document.getElementById("modeDetect").addEventListener("click", function(){ setMode("detect"); });
+
+function detectHolds(){
+  // 壁より鮮やかな色のかたまりをホールド候補として探す
+  detected = [];
+  if (!origData) return;
+  var src = origData.data;
+  var step = 3; // 3ピクセルおきに調べる
+  var gw = Math.ceil(imgW/step), gh = Math.ceil(imgH/step);
+  var vivid = new Uint8Array(gw*gh);
+  for (var gy=0; gy<gh; gy++) for (var gx=0; gx<gw; gx++){
+    var x = Math.min(imgW-1, gx*step), y = Math.min(imgH-1, gy*step);
+    var i = (y*imgW+x)*4;
+    var p = hsv(src[i],src[i+1],src[i+2]);
+    if (p.s > 0.32 && p.v > 0.15) vivid[gy*gw+gx] = 1;
+  }
+  var seen = new Uint8Array(gw*gh);
+  var minCells = 6;                 // 小さすぎるかたまりは除外
+  var maxCells = gw*gh*0.08;        // 大きすぎるかたまり（服など）は除外
+  for (var s=0; s<gw*gh; s++){
+    if (!vivid[s] || seen[s]) continue;
+    var stack=[s], cells=[];
+    seen[s]=1;
+    while (stack.length){
+      var c=stack.pop(); cells.push(c);
+      var cx=c%gw, cy=(c/gw)|0;
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(function(d){
+        var nx=cx+d[0], ny=cy+d[1];
+        if (nx<0||ny<0||nx>=gw||ny>=gh) return;
+        var q=ny*gw+nx;
+        if (vivid[q] && !seen[q]){ seen[q]=1; stack.push(q); }
+      });
+    }
+    if (cells.length < minCells || cells.length > maxCells) continue;
+    var sumX=0, sumY=0, minX=1e9, maxX=-1, minY=1e9, maxY=-1;
+    cells.forEach(function(c){
+      var cx=c%gw, cy=(c/gw)|0;
+      sumX+=cx; sumY+=cy;
+      if (cx<minX)minX=cx; if (cx>maxX)maxX=cx;
+      if (cy<minY)minY=cy; if (cy>maxY)maxY=cy;
+    });
+    var mask = new Uint8Array(imgW*imgH);
+    cells.forEach(function(c){
+      var cx=c%gw, cy=(c/gw)|0;
+      for (var dy=0; dy<step; dy++) for (var dx=0; dx<step; dx++){
+        var px=cx*step+dx, py=cy*step+dy;
+        if (px<imgW && py<imgH) mask[py*imgW+px]=1;
+      }
+    });
+    detected.push({
+      cx: (sumX/cells.length)*step,
+      cy: (sumY/cells.length)*step,
+      r: Math.max(maxX-minX, maxY-minY)*step/2 + step,
+      mask: mask,
+      selected: false
+    });
+  }
+}
 
 function renderSwatches(){
   var box = document.getElementById("swatches");
+  if (mode === "detect"){
+    var sel = detected.filter(function(d){ return d.selected; }).length;
+    box.innerHTML = detected.length
+      ? "<span class='meta'>検出したホールド候補：" + detected.length + "個／選択中：" + sel + "個</span>"
+      : "<span class='meta'>ホールド候補が見つかりませんでした。写真を選ぶと自動で検出します。</span>";
+    return;
+  }
   if (mode === "tap"){
     box.innerHTML = seeds.length
       ? "<span class='meta'>タップしたホールド：" + seeds.length + "個</span>"
@@ -249,8 +331,21 @@ function applyFilter(){
   var src = origData.data;
   var out = ctx.createImageData(imgW, imgH);
   var dst = out.data;
-  var mask = (mode==="tap" && seeds.length) ? floodMask(tol) : null;
-  var nonePicked = (mode==="tap") ? !seeds.length : !pickedColors.length;
+  var mask = null;
+  if (mode==="tap" && seeds.length) mask = floodMask(tol);
+  if (mode==="detect"){
+    var anySel = detected.some(function(d){ return d.selected; });
+    if (anySel){
+      mask = new Uint8Array(imgW*imgH);
+      detected.forEach(function(d){
+        if (!d.selected) return;
+        for (var q=0;q<mask.length;q++) if (d.mask[q]) mask[q]=1;
+      });
+    }
+  }
+  var nonePicked = (mode==="tap") ? !seeds.length
+    : (mode==="detect") ? !detected.some(function(d){ return d.selected; })
+    : !pickedColors.length;
   for (var p=0, i=0;i<src.length;i+=4, p++){
     var r=src[i], g=src[i+1], b=src[i+2];
     var keep = false;
@@ -270,28 +365,46 @@ function applyFilter(){
     dst[i+3]=255;
   }
   ctx.putImageData(out,0,0);
+  if (mode==="detect" && !hideCircles){
+    detected.forEach(function(d){
+      ctx.beginPath();
+      ctx.arc(d.cx, d.cy, Math.max(d.r, 10), 0, Math.PI*2);
+      ctx.lineWidth = Math.max(2, imgW/300);
+      ctx.strokeStyle = d.selected ? "#00c853" : "rgba(255,255,255,0.85)";
+      ctx.stroke();
+    });
+  }
 }
 
 document.getElementById("clearPhoto").addEventListener("click", function(){
-  origData = null; pickedColors = []; seeds = [];
+  origData = null; pickedColors = []; seeds = []; detected = [];
   canvas.width = 0; canvas.height = 0;
   document.getElementById("photoInput").value = "";
   renderSwatches();
 });
 document.getElementById("tol").addEventListener("input", applyFilter);
 document.getElementById("undoColor").addEventListener("click", function(){
-  if (mode==="tap") seeds.pop(); else pickedColors.pop();
+  if (mode==="tap") seeds.pop();
+  else if (mode==="detect"){
+    for (var i=detected.length-1;i>=0;i--) if (detected[i].selected){ detected[i].selected=false; break; }
+  }
+  else pickedColors.pop();
   renderSwatches(); applyFilter();
 });
 document.getElementById("clearColors").addEventListener("click", function(){
-  pickedColors=[]; seeds=[]; renderSwatches(); applyFilter();
+  pickedColors=[]; seeds=[];
+  detected.forEach(function(d){ d.selected=false; });
+  renderSwatches(); applyFilter();
 });
 document.getElementById("savePhoto").addEventListener("click", function(){
   if (!origData) return;
+  // 保存時は検出の丸を描かない
+  hideCircles = true; applyFilter();
   var a=document.createElement("a");
   a.download="bouldering-hold.jpg";
   a.href=canvas.toDataURL("image/jpeg",0.92);
   a.click();
+  hideCircles = false; applyFilter();
 });
 renderSwatches();
 </script>
