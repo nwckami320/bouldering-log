@@ -210,7 +210,10 @@ function floodMask(tol){
     var si = (seed.y*imgW+seed.x)*4;
     var base = {r:src[si], g:src[si+1], b:src[si+2]};
     // 隣のピクセルとの色の差が小さい範囲だけ広げる（壁への漏れ防止）
-    var stepTol = Math.max(12, tol * 0.8);
+    var stepTol = Math.max(8, tol * 0.5);
+    // タップ位置から半径の上限（写真の短辺の25%）を超えて広げない
+    var maxR = Math.min(imgW, imgH) * 0.25;
+    var maxR2 = maxR * maxR;
     var stack = [seed.y*imgW+seed.x];
     var seen = new Uint8Array(imgW*imgH);
     while (stack.length){
@@ -218,9 +221,11 @@ function floodMask(tol){
       if (seen[p]) continue;
       seen[p] = 1;
       var i = p*4;
+      var x = p % imgW, y = (p / imgW) | 0;
+      var ddx = x - seed.x, ddy = y - seed.y;
+      if (ddx*ddx + ddy*ddy > maxR2) continue;
       if (!colorMatch(src[i],src[i+1],src[i+2],base,tol)) continue;
       mask[p] = 1;
-      var x = p % imgW, y = (p / imgW) | 0;
       var nb = [];
       if (x>0) nb.push(p-1);
       if (x<imgW-1) nb.push(p+1);
