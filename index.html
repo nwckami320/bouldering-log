@@ -193,7 +193,7 @@ function detectHolds(){
     var x = Math.min(imgW-1, gx*step), y = Math.min(imgH-1, gy*step);
     var i = (y*imgW+x)*4;
     var p = hsv(src[i],src[i+1],src[i+2]);
-    if (p.s > 0.32 && p.v > 0.15) vivid[gy*gw+gx] = Math.round(p.h/30) + 1; // 色相グループ
+    if (p.s > 0.32 && p.v > 0.15) vivid[gy*gw+gx] = Math.round(p.h/30) % 12 + 1; // 色相グループ
   }
   var seen = new Uint8Array(gw*gh);
   var minCells = 6;                 // 小さすぎるかたまりは除外
@@ -210,10 +210,11 @@ function detectHolds(){
         var nx=cx+d[0], ny=cy+d[1];
         if (nx<0||ny<0||nx>=gw||ny>=gh) return;
         var q=ny*gw+nx;
-        // 同じ色相グループか、隣のグループまでつなげる
+        // 同じ色相グループだけつなげる（違う色のホールドと混ざらないように）
         var gq = vivid[q];
-        var ok = gq && (Math.abs(gq-group) <= 1 || Math.abs(gq-group) >= 11);
+        var ok = gq === group;
         if (ok && !seen[q]){ seen[q]=1; stack.push(q); }
+        // つながらなかった鮮やかなセルは、後で別のかたまりとして調べる（seenにしない）
       });
     }
     if (cells.length < minCells || cells.length > maxCells) continue;
