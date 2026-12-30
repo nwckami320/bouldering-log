@@ -296,7 +296,7 @@ function applyFilter(){
       ctx.beginPath();
       ctx.ellipse(s.x, s.y, s.r*(s.rx||1), s.r*(s.ry||1), (s.rot||0)*Math.PI/180, 0, Math.PI*2);
       ctx.lineWidth = Math.max(2, imgW/300);
-      ctx.strokeStyle = "rgba(0,200,83,0.9)";
+      ctx.strokeStyle = "rgba(255,0,0,0.9)";
       ctx.stroke();
     });
   }
@@ -316,12 +316,11 @@ document.getElementById("clearColors").addEventListener("click", function(){
 });
 document.getElementById("savePhoto").addEventListener("click", function(){
   if (!origData) return;
-  hideCircles = true; applyFilter();
+  applyFilter();
   var a = document.createElement("a");
   a.download = "bouldering-hold.jpg";
   a.href = canvas.toDataURL("image/jpeg", 0.92);
   a.click();
-  hideCircles = false; applyFilter();
 });
 renderInfo();
 </script>
