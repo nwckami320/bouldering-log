@@ -95,6 +95,7 @@ input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid 
 <button id="savePhoto">加工した写真を保存</button>
 <input type="text" id="problemName" placeholder="課題の名前（例：3級・青ホールド）">
 <button id="saveProblem">課題として保存</button>
+<button id="saveEdit" style="display:none">修正を保存</button>
 </div>
 </section>
 <section class="card">
@@ -366,6 +367,17 @@ function problemImg(pr){
   try { imgs = JSON.parse(localStorage.getItem("boulderingProblemImages")) || {}; } catch(e){}
   return imgs[pr.id] || pr.img;
 }
+function problemOrig(pr){
+  var origs = {};
+  try { origs = JSON.parse(localStorage.getItem("boulderingProblemOrigs")) || {}; } catch(e){}
+  return origs[pr.id] || pr.origImg || null;
+}
+function problemSpots(pr){
+  var all = {};
+  try { all = JSON.parse(localStorage.getItem("boulderingProblemSpots")) || {}; } catch(e){}
+  return all[pr.id] || pr.spots || [];
+}
+var editingId = null;
 function problemMemo(pr){
   var memos = {};
   try { memos = JSON.parse(localStorage.getItem("boulderingProblemMemos")) || {}; } catch(e){}
@@ -386,6 +398,7 @@ function renderProblems(){
       "<input type='text' value='" + esc(problemMemo(pr)) + "' placeholder='メモ（例：3級・スタートが難しい）' data-memoinput='" + pr.id + "'>" +
       "<button class='sub' data-memo='" + pr.id + "'>メモを変更</button>" +
       "<p class='meta'>写真を変更：<input type='file' accept='image/*' data-photoinput='" + pr.id + "'></p>" +
+      "<button data-editproblem='" + pr.id + "'>ホールドを修正する</button>" +
       "<p><span class='tag'>保存 " + pr.savedDate + "</span>" +
       (pr.local ? "" : "<span class='tag'>GitHub保存</span>") + "</p>" +
       "<button class='sub' data-attempt='" + pr.id + "' data-kind='warmup'>今日アップ</button>" +
@@ -461,6 +474,30 @@ function renderProblems(){
       img.src = URL.createObjectURL(file);
     });
   });
+  Array.prototype.forEach.call(box.querySelectorAll("[data-editproblem]"), function(btn){
+    btn.addEventListener("click", function(){
+      var pr = null;
+      problems.forEach(function(p){ if (p.id === btn.dataset.editproblem) pr = p; });
+      if (!pr) return;
+      var img = new Image();
+      img.onload = function(){
+        imgW = img.width; imgH = img.height;
+        canvas.width = imgW; canvas.height = imgH;
+        ctx.drawImage(img, 0, 0, imgW, imgH);
+        origData = ctx.getImageData(0, 0, imgW, imgH);
+        spots = problemSpots(pr).map(function(s){
+          return {x:s.x*imgW, y:s.y*imgH, r:s.r*Math.min(imgW,imgH),
+            rx:s.rx||1, ry:s.ry||1, rot:s.rot||0};
+        });
+        editingId = pr.id;
+        document.getElementById("saveEdit").style.display = "";
+        renderInfo(); applyFilter();
+        canvas.scrollIntoView({behavior:"smooth"});
+        alert("上の加工画面に読み込みました。丸をタップで追加、選んだ丸をもう一度タップで削除できます。終わったら「修正を保存」を押してください。");
+      };
+      img.src = problemOrig(pr) || problemImg(pr);
+    });
+  });
   Array.prototype.forEach.call(box.querySelectorAll("[data-delproblem]"), function(btn){
     btn.addEventListener("click", function(){
       if (!confirm("この課題を消しますか？取り組んだ記録の写真も見えなくなります。")) return;
@@ -475,24 +512,76 @@ function renderProblems(){
     });
   });
 }
-document.getElementById("saveProblem").addEventListener("click", function(){
-  if (!origData){ alert("先に写真を選んでください。"); return; }
-  applyFilter();
-  var maxSide = 900;
+function canvasDataURL(maxSide){
   var scale = Math.min(1, maxSide / Math.max(imgW, imgH));
   var tmp = document.createElement("canvas");
   tmp.width = Math.round(imgW * scale);
   tmp.height = Math.round(imgH * scale);
   tmp.getContext("2d").drawImage(canvas, 0, 0, tmp.width, tmp.height);
+  return tmp.toDataURL("image/jpeg", 0.82);
+}
+function origDataURL(maxSide){
+  var full = document.createElement("canvas");
+  full.width = imgW; full.height = imgH;
+  full.getContext("2d").putImageData(origData, 0, 0);
+  var scale = Math.min(1, maxSide / Math.max(imgW, imgH));
+  var tmp = document.createElement("canvas");
+  tmp.width = Math.round(imgW * scale);
+  tmp.height = Math.round(imgH * scale);
+  tmp.getContext("2d").drawImage(full, 0, 0, tmp.width, tmp.height);
+  return tmp.toDataURL("image/jpeg", 0.82);
+}
+function spotsNorm(){
+  return spots.map(function(s){
+    return {x:s.x/imgW, y:s.y/imgH, r:s.r/Math.min(imgW,imgH),
+      rx:s.rx||1, ry:s.ry||1, rot:s.rot||0};
+  });
+}
+document.getElementById("saveProblem").addEventListener("click", function(){
+  if (!origData){ alert("先に写真を選んでください。"); return; }
+  applyFilter();
   var list = loadList("boulderingProblems");
   list.push({id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
     name: document.getElementById("problemName").value.trim(),
-    img: tmp.toDataURL("image/jpeg", 0.82), savedDate: todayStr()});
+    img: canvasDataURL(900), origImg: origDataURL(1200),
+    spots: spotsNorm(), savedDate: todayStr()});
   if (storeList("boulderingProblems", list)){
     document.getElementById("problemName").value = "";
     renderProblems();
     alert("課題として保存しました。下の「保存した課題」に入っています。");
   }
+});
+document.getElementById("saveEdit").addEventListener("click", function(){
+  if (!editingId || !origData) return;
+  applyFilter();
+  var newImg = canvasDataURL(900);
+  var newOrig = origDataURL(1200);
+  var newSpots = spotsNorm();
+  var list = loadList("boulderingProblems");
+  var found = false;
+  list.forEach(function(p){
+    if (p.id === editingId){
+      p.img = newImg; p.origImg = newOrig; p.spots = newSpots; found = true;
+    }
+  });
+  try {
+    if (found){
+      localStorage.setItem("boulderingProblems", JSON.stringify(list));
+    } else {
+      var imgs = {}, origs = {}, allSpots = {};
+      try { imgs = JSON.parse(localStorage.getItem("boulderingProblemImages")) || {}; } catch(e){}
+      try { origs = JSON.parse(localStorage.getItem("boulderingProblemOrigs")) || {}; } catch(e){}
+      try { allSpots = JSON.parse(localStorage.getItem("boulderingProblemSpots")) || {}; } catch(e){}
+      imgs[editingId] = newImg; origs[editingId] = newOrig; allSpots[editingId] = newSpots;
+      localStorage.setItem("boulderingProblemImages", JSON.stringify(imgs));
+      localStorage.setItem("boulderingProblemOrigs", JSON.stringify(origs));
+      localStorage.setItem("boulderingProblemSpots", JSON.stringify(allSpots));
+    }
+  } catch(e){ alert("保存できませんでした。保存した課題が多すぎるかもしれません。"); return; }
+  editingId = null;
+  document.getElementById("saveEdit").style.display = "none";
+  renderProblems();
+  alert("修正を保存しました。");
 });
 renderProblems();
 </script>
