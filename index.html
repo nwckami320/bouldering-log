@@ -97,7 +97,7 @@ input[type=range]{width:100%}
 </section>
 <section class="card">
 <h2>保存した課題</h2>
-<p class="meta">加工した写真を課題としてこのスマホに保存できます。取り組んだ日は「今日取り組んだ」か「今日完登」を押すと、下の記録に残ります。</p>
+<p class="meta">加工した写真を課題としてこのスマホに保存できます。GitHubに保存した課題もここに並びます。取り組んだ日は「今日取り組んだ」か「今日完登」を押すと、下の記録に残ります。</p>
 <div id="savedProblems"></div>
 <h2 style="margin-top:16px">取り組んだ記録</h2>
 <div id="attempts"></div>
@@ -332,7 +332,12 @@ document.getElementById("savePhoto").addEventListener("click", function(){
 });
 renderInfo();
 
-// ---- 保存した課題と、取り組んだ日の記録（このスマホの中に保存） ----
+// ---- 保存した課題と、取り組んだ日の記録 ----
+// GitHubに保存した課題はここに追加する。写真は photos/ フォルダに入れる。
+// 例: {id:"gh-2026-12-30-1", img:"photos/2026-12-30-1.jpg", savedDate:"2026-12-30"}
+var GITHUB_PROBLEMS = [
+];
+
 function loadList(key){
   try { return JSON.parse(localStorage.getItem(key)) || []; } catch(e){ return []; }
 }
@@ -346,15 +351,18 @@ function todayStr(){
   return d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate());
 }
 function renderProblems(){
-  var problems = loadList("boulderingProblems");
+  var problems = GITHUB_PROBLEMS.concat(loadList("boulderingProblems").map(function(p){
+    p.local = true; return p;
+  }));
   var attempts = loadList("boulderingAttempts");
   var box = document.getElementById("savedProblems");
   box.innerHTML = problems.length ? problems.slice().reverse().map(function(pr){
     return "<div class='record'><img src='" + pr.img + "' alt='保存した課題'>" +
-      "<p><span class='tag'>保存 " + pr.savedDate + "</span></p>" +
+      "<p><span class='tag'>保存 " + pr.savedDate + "</span>" +
+      (pr.local ? "" : "<span class='tag'>GitHub保存</span>") + "</p>" +
       "<button class='sub' data-attempt='" + pr.id + "' data-cleared='0'>今日取り組んだ</button>" +
       "<button data-attempt='" + pr.id + "' data-cleared='1'>今日完登</button>" +
-      "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button></div>";
+      (pr.local ? "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button>" : "") + "</div>";
   }).join("") : "<p class='meta'>まだ保存した課題がありません。上の加工で写真を作って「課題として保存」を押してください。</p>";
   var abox = document.getElementById("attempts");
   abox.innerHTML = attempts.length ? attempts.slice().reverse().map(function(at){
