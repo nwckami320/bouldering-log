@@ -97,7 +97,7 @@ input[type=range]{width:100%}
 </section>
 <section class="card">
 <h2>保存した課題</h2>
-<p class="meta">加工した写真を課題としてこのスマホに保存できます。GitHubに保存した課題もここに並びます。取り組んだ日は「今日取り組んだ」か「今日完登」を押すと、下の記録に残ります。</p>
+<p class="meta">加工した写真を課題としてこのスマホに保存できます。GitHubに保存した課題もここに並びます。取り組んだ日は「今日アップ」「今日取り組んだ」「今日完登」のどれかを押すと、下の記録に残ります。</p>
 <div id="savedProblems"></div>
 <h2 style="margin-top:16px">取り組んだ記録</h2>
 <div id="attempts"></div>
@@ -360,8 +360,9 @@ function renderProblems(){
     return "<div class='record'><img src='" + pr.img + "' alt='保存した課題'>" +
       "<p><span class='tag'>保存 " + pr.savedDate + "</span>" +
       (pr.local ? "" : "<span class='tag'>GitHub保存</span>") + "</p>" +
-      "<button class='sub' data-attempt='" + pr.id + "' data-cleared='0'>今日取り組んだ</button>" +
-      "<button data-attempt='" + pr.id + "' data-cleared='1'>今日完登</button>" +
+      "<button class='sub' data-attempt='" + pr.id + "' data-kind='warmup'>今日アップ</button>" +
+      "<button class='sub' data-attempt='" + pr.id + "' data-kind='attempt'>今日取り組んだ</button>" +
+      "<button data-attempt='" + pr.id + "' data-kind='cleared'>今日完登</button>" +
       (pr.local ? "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button>" : "") + "</div>";
   }).join("") : "<p class='meta'>まだ保存した課題がありません。上の加工で写真を作って「課題として保存」を押してください。</p>";
   var abox = document.getElementById("attempts");
@@ -371,7 +372,7 @@ function renderProblems(){
     return "<div class='record'>" +
       (pr ? "<img src='" + pr.img + "' alt='取り組んだ課題'>" : "") +
       "<p><span class='tag'>" + at.date + "</span>" +
-      "<span class='tag'>" + (at.cleared ? "完登" : "取り組んだ") + "</span></p>" +
+      "<span class='tag'>" + (at.kind === "warmup" ? "アップ" : (at.cleared ? "完登" : "取り組んだ")) + "</span></p>" +
       "<button class='sub' data-delattempt='" + at.id + "'>この記録を消す</button></div>";
   }).join("") : "<p class='meta'>まだ記録がありません。</p>";
   Array.prototype.forEach.call(box.querySelectorAll("[data-attempt]"), function(btn){
@@ -379,7 +380,8 @@ function renderProblems(){
       var list = loadList("boulderingAttempts");
       list.push({id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
         problemId: btn.dataset.attempt, date: todayStr(),
-        cleared: btn.dataset.cleared === "1"});
+        kind: btn.dataset.kind,
+        cleared: btn.dataset.kind === "cleared"});
       if (storeList("boulderingAttempts", list)) renderProblems();
     });
   });
