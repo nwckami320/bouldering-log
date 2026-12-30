@@ -18,6 +18,8 @@ button{background:#263238;color:#fff;border:none;border-radius:8px;padding:10px 
 button.sub{background:#eceff1;color:#222}
 input[type=range]{width:100%}
 input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbb;border-radius:8px;font-size:15px;margin:4px 0}
+input[type=checkbox]{width:24px;height:24px;vertical-align:middle;margin-right:8px}
+.problemRow{border-bottom:1px solid #eee;padding:10px 0}
 #photoCanvas{width:100%;border-radius:8px;touch-action:manipulation}
 .swatch{display:inline-block;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #bbb;margin:4px;vertical-align:middle;cursor:pointer}
 .swatch.sel{box-shadow:0 0 0 3px #263238}
@@ -102,6 +104,12 @@ input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid 
 <h2>保存した課題</h2>
 <p class="meta">加工した写真を課題としてこのスマホに保存できます。GitHubに保存した課題もここに並びます。取り組んだ日は「今日アップ」「今日取り組んだ」「今日完登」のどれかを押すと、下の記録に残ります。</p>
 <div id="undoBox"></div>
+<p class="meta">課題にチェックを入れて、下のボタンを押すとその日の記録になります。</p>
+<div>
+<button class="sub" data-bulk="warmup">チェックした課題を今日アップ</button>
+<button class="sub" data-bulk="attempt">チェックした課題を今日取り組んだ</button>
+<button data-bulk="cleared">チェックした課題を今日完登</button>
+</div>
 <div id="savedProblems"></div>
 <h2 style="margin-top:16px">取り組んだ記録</h2>
 <div id="attempts"></div>
@@ -392,12 +400,13 @@ function renderProblems(){
   var attempts = loadList("boulderingAttempts");
   var box = document.getElementById("savedProblems");
   box.innerHTML = problems.length ? problems.slice().reverse().map(function(pr){
-    return "<div class='record'><img src='" + problemImg(pr) + "' alt='保存した課題'>" +
-      "<p><b>" + esc(problemName(pr)) + "</b></p>" +
-      (problemMemo(pr) ? "<p>" + esc(problemMemo(pr)) + "</p>" : "") +
-      "<button class='sub' data-attempt='" + pr.id + "' data-kind='warmup'>今日アップ</button>" +
-      "<button class='sub' data-attempt='" + pr.id + "' data-kind='attempt'>今日取り組んだ</button>" +
-      "<button data-attempt='" + pr.id + "' data-kind='cleared'>今日完登</button>" +
+    return "<div class='problemRow'>" +
+      "<label><input type='checkbox' data-select='" + pr.id + "'><b>" + esc(problemName(pr)) + "</b></label>" +
+      (problemMemo(pr) ? " <span class='meta'>" + esc(problemMemo(pr)) + "</span>" : "") +
+      " <button class='sub' data-showphoto='" + pr.id + "'>写真</button>" +
+      "<button class='sub' data-showedit='" + pr.id + "'>修正</button>" +
+      "<div data-photobox='" + pr.id + "' style='display:none'><img src='" + problemImg(pr) + "' alt='保存した課題' style='width:100%;border-radius:8px'></div>" +
+      "<div data-editbox='" + pr.id + "' style='display:none'>" +
       "<input type='text' value='" + esc(problemName(pr)) + "' data-nameinput='" + pr.id + "'>" +
       "<button class='sub' data-rename='" + pr.id + "'>名前を変更</button>" +
       "<input type='text' value='" + esc(problemMemo(pr)) + "' placeholder='メモ（例：3級・スタートが難しい）' data-memoinput='" + pr.id + "'>" +
@@ -406,7 +415,8 @@ function renderProblems(){
       "<button data-editproblem='" + pr.id + "'>ホールドを修正する</button>" +
       "<p><span class='tag'>保存 " + pr.savedDate + "</span>" +
       (pr.local ? "" : "<span class='tag'>GitHub保存</span>") + "</p>" +
-      "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button></div>";
+      "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button>" +
+      "</div></div>";
   }).join("") : "<p class='meta'>まだ保存した課題がありません。上の加工で写真を作って「課題として保存」を押してください。</p>";
   var undo = null;
   try { undo = JSON.parse(localStorage.getItem("boulderingLastDeleted")); } catch(e){}
@@ -437,6 +447,34 @@ function renderProblems(){
       "<span class='tag'>" + (at.kind === "warmup" ? "アップ" : (at.cleared ? "完登" : "取り組んだ")) + "</span></p>" +
       "<button class='sub' data-delattempt='" + at.id + "'>この記録を消す</button></div>";
   }).join("") : "<p class='meta'>まだ記録がありません。</p>";
+  Array.prototype.forEach.call(box.querySelectorAll("[data-showphoto]"), function(btn){
+    btn.addEventListener("click", function(){
+      var el = box.querySelector("[data-photobox='" + btn.dataset.showphoto + "']");
+      el.style.display = (el.style.display === "none") ? "" : "none";
+    });
+  });
+  Array.prototype.forEach.call(box.querySelectorAll("[data-showedit]"), function(btn){
+    btn.addEventListener("click", function(){
+      var el = box.querySelector("[data-editbox='" + btn.dataset.showedit + "']");
+      el.style.display = (el.style.display === "none") ? "" : "none";
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll("[data-bulk]"), function(btn){
+    btn.onclick = function(){
+      var checked = Array.prototype.slice.call(box.querySelectorAll("[data-select]:checked"));
+      if (!checked.length){ alert("課題にチェックを入れてください。"); return; }
+      var list = loadList("boulderingAttempts");
+      checked.forEach(function(cb){
+        list.push({id: Date.now() + "-" + Math.random().toString(36).slice(2,9),
+          problemId: cb.dataset.select, date: todayStr(),
+          kind: btn.dataset.bulk, cleared: btn.dataset.bulk === "cleared"});
+      });
+      if (storeList("boulderingAttempts", list)){
+        renderProblems();
+        alert(checked.length + "件を記録しました。");
+      }
+    };
+  });
   Array.prototype.forEach.call(box.querySelectorAll("[data-attempt]"), function(btn){
     btn.addEventListener("click", function(){
       var list = loadList("boulderingAttempts");
