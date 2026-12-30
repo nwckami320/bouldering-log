@@ -17,6 +17,7 @@ ul{margin:6px 0;padding-left:20px;line-height:1.7}
 button{background:#263238;color:#fff;border:none;border-radius:8px;padding:10px 16px;font-size:15px;margin:4px 4px 4px 0}
 button.sub{background:#eceff1;color:#222}
 input[type=range]{width:100%}
+input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid #bbb;border-radius:8px;font-size:15px;margin:4px 0}
 #photoCanvas{width:100%;border-radius:8px;touch-action:manipulation}
 .swatch{display:inline-block;width:28px;height:28px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #bbb;margin:4px;vertical-align:middle;cursor:pointer}
 .swatch.sel{box-shadow:0 0 0 3px #263238}
@@ -92,6 +93,7 @@ input[type=range]{width:100%}
 <button id="undoColor" class="sub">1つ戻す</button>
 <button id="clearColors" class="sub">選択を全部消す</button>
 <button id="savePhoto">加工した写真を保存</button>
+<input type="text" id="problemName" placeholder="課題の名前（例：3級・青ホールド）">
 <button id="saveProblem">課題として保存</button>
 </div>
 </section>
@@ -350,6 +352,15 @@ function todayStr(){
   function p(n){ return (n < 10 ? "0" : "") + n; }
   return d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate());
 }
+function esc(s){
+  return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function problemName(pr){
+  var names = {};
+  try { names = JSON.parse(localStorage.getItem("boulderingProblemNames")) || {}; } catch(e){}
+  return names[pr.id] || pr.name || "名前なしの課題";
+}
 function renderProblems(){
   var problems = GITHUB_PROBLEMS.concat(loadList("boulderingProblems").map(function(p){
     p.local = true; return p;
@@ -358,6 +369,9 @@ function renderProblems(){
   var box = document.getElementById("savedProblems");
   box.innerHTML = problems.length ? problems.slice().reverse().map(function(pr){
     return "<div class='record'><img src='" + pr.img + "' alt='保存した課題'>" +
+      "<p><b>" + esc(problemName(pr)) + "</b></p>" +
+      "<input type='text' value='" + esc(problemName(pr)) + "' data-nameinput='" + pr.id + "'>" +
+      "<button class='sub' data-rename='" + pr.id + "'>名前を変更</button>" +
       "<p><span class='tag'>保存 " + pr.savedDate + "</span>" +
       (pr.local ? "" : "<span class='tag'>GitHub保存</span>") + "</p>" +
       "<button class='sub' data-attempt='" + pr.id + "' data-kind='warmup'>今日アップ</button>" +
@@ -371,6 +385,7 @@ function renderProblems(){
     problems.forEach(function(p){ if (p.id === at.problemId) pr = p; });
     return "<div class='record'>" +
       (pr ? "<img src='" + pr.img + "' alt='取り組んだ課題'>" : "") +
+      (pr ? "<p><b>" + esc(problemName(pr)) + "</b></p>" : "") +
       "<p><span class='tag'>" + at.date + "</span>" +
       "<span class='tag'>" + (at.kind === "warmup" ? "アップ" : (at.cleared ? "完登" : "取り組んだ")) + "</span></p>" +
       "<button class='sub' data-delattempt='" + at.id + "'>この記録を消す</button></div>";
@@ -383,6 +398,19 @@ function renderProblems(){
         kind: btn.dataset.kind,
         cleared: btn.dataset.kind === "cleared"});
       if (storeList("boulderingAttempts", list)) renderProblems();
+    });
+  });
+  Array.prototype.forEach.call(box.querySelectorAll("[data-rename]"), function(btn){
+    btn.addEventListener("click", function(){
+      var input = box.querySelector("[data-nameinput='" + btn.dataset.rename + "']");
+      var name = input.value.trim();
+      if (!name){ alert("名前を入れてください。"); return; }
+      var names = {};
+      try { names = JSON.parse(localStorage.getItem("boulderingProblemNames")) || {}; } catch(e){}
+      names[btn.dataset.rename] = name;
+      try { localStorage.setItem("boulderingProblemNames", JSON.stringify(names)); }
+      catch(e){ alert("保存できませんでした。"); return; }
+      renderProblems();
     });
   });
   Array.prototype.forEach.call(box.querySelectorAll("[data-delproblem]"), function(btn){
@@ -410,8 +438,10 @@ document.getElementById("saveProblem").addEventListener("click", function(){
   tmp.getContext("2d").drawImage(canvas, 0, 0, tmp.width, tmp.height);
   var list = loadList("boulderingProblems");
   list.push({id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
+    name: document.getElementById("problemName").value.trim(),
     img: tmp.toDataURL("image/jpeg", 0.82), savedDate: todayStr()});
   if (storeList("boulderingProblems", list)){
+    document.getElementById("problemName").value = "";
     renderProblems();
     alert("課題として保存しました。下の「保存した課題」に入っています。");
   }
