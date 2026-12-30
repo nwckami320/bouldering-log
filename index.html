@@ -384,9 +384,10 @@ function problemMemo(pr){
   return (pr.id in memos) ? memos[pr.id] : (pr.memo || "");
 }
 function renderProblems(){
+  var deleted = loadList("boulderingDeletedProblems");
   var problems = GITHUB_PROBLEMS.concat(loadList("boulderingProblems").map(function(p){
     p.local = true; return p;
-  }));
+  })).filter(function(p){ return deleted.indexOf(p.id) === -1; });
   var attempts = loadList("boulderingAttempts");
   var box = document.getElementById("savedProblems");
   box.innerHTML = problems.length ? problems.slice().reverse().map(function(pr){
@@ -404,7 +405,7 @@ function renderProblems(){
       "<button class='sub' data-attempt='" + pr.id + "' data-kind='warmup'>今日アップ</button>" +
       "<button class='sub' data-attempt='" + pr.id + "' data-kind='attempt'>今日取り組んだ</button>" +
       "<button data-attempt='" + pr.id + "' data-kind='cleared'>今日完登</button>" +
-      (pr.local ? "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button>" : "") + "</div>";
+      "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button></div>";
   }).join("") : "<p class='meta'>まだ保存した課題がありません。上の加工で写真を作って「課題として保存」を押してください。</p>";
   var abox = document.getElementById("attempts");
   abox.innerHTML = attempts.length ? attempts.slice().reverse().map(function(at){
@@ -500,9 +501,23 @@ function renderProblems(){
   });
   Array.prototype.forEach.call(box.querySelectorAll("[data-delproblem]"), function(btn){
     btn.addEventListener("click", function(){
-      if (!confirm("この課題を消しますか？取り組んだ記録の写真も見えなくなります。")) return;
-      var list = loadList("boulderingProblems").filter(function(p){ return p.id !== btn.dataset.delproblem; });
-      if (storeList("boulderingProblems", list)) renderProblems();
+      if (!confirm("この課題を消しますか？取り組んだ記録も一緒に消えます。")) return;
+      var id = btn.dataset.delproblem;
+      var list = loadList("boulderingProblems").filter(function(p){ return p.id !== id; });
+      var deletedList = loadList("boulderingDeletedProblems");
+      if (deletedList.indexOf(id) === -1) deletedList.push(id);
+      var attemptsLeft = loadList("boulderingAttempts").filter(function(a){ return a.problemId !== id; });
+      ["boulderingProblemNames","boulderingProblemMemos","boulderingProblemImages",
+       "boulderingProblemOrigs","boulderingProblemSpots"].forEach(function(key){
+        try {
+          var obj = JSON.parse(localStorage.getItem(key)) || {};
+          delete obj[id];
+          localStorage.setItem(key, JSON.stringify(obj));
+        } catch(e){}
+      });
+      if (storeList("boulderingProblems", list) &&
+          storeList("boulderingDeletedProblems", deletedList) &&
+          storeList("boulderingAttempts", attemptsLeft)) renderProblems();
     });
   });
   Array.prototype.forEach.call(abox.querySelectorAll("[data-delattempt]"), function(btn){
