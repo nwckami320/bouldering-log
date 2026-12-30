@@ -104,6 +104,7 @@ input[type=checkbox]{width:24px;height:24px;vertical-align:middle;margin-right:8
 <h2>保存した課題</h2>
 <p class="meta">加工した写真を課題としてこのスマホに保存できます。GitHubに保存した課題もここに並びます。取り組んだ日は「今日アップ」「今日取り組んだ」「今日完登」のどれかを押すと、下の記録に残ります。</p>
 <div id="undoBox"></div>
+<p><button class="sub" id="exportData">保存データを書き出す（GitHubへ移す用）</button></p>
 <p class="meta">課題にチェックを入れて、下のボタンを押すとその日の記録になります。</p>
 <div>
 <button class="sub" data-bulk="warmup">チェックした課題を今日アップ</button>
@@ -349,6 +350,10 @@ renderInfo();
 // 例: {id:"gh-2026-12-30-1", img:"photos/2026-12-30-1.jpg", savedDate:"2026-12-30"}
 var GITHUB_PROBLEMS = [
 ];
+// GitHubに保存した取り組んだ記録はここに追加する。
+// 例: {id:"gh-at-1", problemId:"gh-2026-12-30-1", date:"2026-12-30", kind:"cleared", cleared:true}
+var GITHUB_ATTEMPTS = [
+];
 
 // 保存先は容量の大きいIndexedDB。読み込み済みデータをメモリに持ち、変更を書き戻す。
 var DB_CACHE = {};
@@ -444,7 +449,7 @@ function renderProblems(){
   var problems = GITHUB_PROBLEMS.concat(loadList("boulderingProblems").map(function(p){
     p.local = true; return p;
   })).filter(function(p){ return deleted.indexOf(p.id) === -1; });
-  var attempts = loadList("boulderingAttempts");
+  var attempts = GITHUB_ATTEMPTS.concat(loadList("boulderingAttempts"));
   var box = document.getElementById("savedProblems");
   box.innerHTML = problems.length ? problems.slice().reverse().map(function(pr){
     return "<div class='problemRow'>" +
@@ -715,6 +720,14 @@ document.getElementById("saveEdit").addEventListener("click", function(){
   document.getElementById("saveEdit").style.display = "none";
   renderProblems();
   alert("修正を保存しました。");
+});
+document.getElementById("exportData").addEventListener("click", function(){
+  var blob = new Blob([JSON.stringify(DB_CACHE)], {type:"application/json"});
+  var a = document.createElement("a");
+  a.download = "bouldering-data.json";
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  URL.revokeObjectURL(a.href);
 });
 initDB(function(){ renderProblems(); });
 </script>
