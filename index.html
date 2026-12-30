@@ -101,6 +101,7 @@ input[type=text]{width:100%;box-sizing:border-box;padding:10px;border:1px solid 
 <section class="card">
 <h2>保存した課題</h2>
 <p class="meta">加工した写真を課題としてこのスマホに保存できます。GitHubに保存した課題もここに並びます。取り組んだ日は「今日アップ」「今日取り組んだ」「今日完登」のどれかを押すと、下の記録に残ります。</p>
+<div id="undoBox"></div>
 <div id="savedProblems"></div>
 <h2 style="margin-top:16px">取り組んだ記録</h2>
 <div id="attempts"></div>
@@ -394,6 +395,9 @@ function renderProblems(){
     return "<div class='record'><img src='" + problemImg(pr) + "' alt='保存した課題'>" +
       "<p><b>" + esc(problemName(pr)) + "</b></p>" +
       (problemMemo(pr) ? "<p>" + esc(problemMemo(pr)) + "</p>" : "") +
+      "<button class='sub' data-attempt='" + pr.id + "' data-kind='warmup'>今日アップ</button>" +
+      "<button class='sub' data-attempt='" + pr.id + "' data-kind='attempt'>今日取り組んだ</button>" +
+      "<button data-attempt='" + pr.id + "' data-kind='cleared'>今日完登</button>" +
       "<input type='text' value='" + esc(problemName(pr)) + "' data-nameinput='" + pr.id + "'>" +
       "<button class='sub' data-rename='" + pr.id + "'>名前を変更</button>" +
       "<input type='text' value='" + esc(problemMemo(pr)) + "' placeholder='メモ（例：3級・スタートが難しい）' data-memoinput='" + pr.id + "'>" +
@@ -402,11 +406,26 @@ function renderProblems(){
       "<button data-editproblem='" + pr.id + "'>ホールドを修正する</button>" +
       "<p><span class='tag'>保存 " + pr.savedDate + "</span>" +
       (pr.local ? "" : "<span class='tag'>GitHub保存</span>") + "</p>" +
-      "<button class='sub' data-attempt='" + pr.id + "' data-kind='warmup'>今日アップ</button>" +
-      "<button class='sub' data-attempt='" + pr.id + "' data-kind='attempt'>今日取り組んだ</button>" +
-      "<button data-attempt='" + pr.id + "' data-kind='cleared'>今日完登</button>" +
       "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button></div>";
   }).join("") : "<p class='meta'>まだ保存した課題がありません。上の加工で写真を作って「課題として保存」を押してください。</p>";
+  var undo = null;
+  try { undo = JSON.parse(localStorage.getItem("boulderingLastDeleted")); } catch(e){}
+  var ubox = document.getElementById("undoBox");
+  ubox.innerHTML = (undo && undo.problem)
+    ? "<p><button class='sub' id='undoDelete'>消した課題「" + esc(undo.problem.name || "名前なしの課題") + "」を戻す</button></p>"
+    : "";
+  var undoBtn = document.getElementById("undoDelete");
+  if (undoBtn) undoBtn.addEventListener("click", function(){
+    var list = loadList("boulderingProblems");
+    if (!list.some(function(p){ return p.id === undo.problem.id; })) list.push(undo.problem);
+    var deletedList = loadList("boulderingDeletedProblems").filter(function(id){ return id !== undo.problem.id; });
+    var attemptsAll = loadList("boulderingAttempts").concat(undo.attempts || []);
+    storeList("boulderingProblems", list);
+    storeList("boulderingDeletedProblems", deletedList);
+    storeList("boulderingAttempts", attemptsAll);
+    localStorage.removeItem("boulderingLastDeleted");
+    renderProblems();
+  });
   var abox = document.getElementById("attempts");
   abox.innerHTML = attempts.length ? attempts.slice().reverse().map(function(at){
     var pr = null;
@@ -501,8 +520,22 @@ function renderProblems(){
   });
   Array.prototype.forEach.call(box.querySelectorAll("[data-delproblem]"), function(btn){
     btn.addEventListener("click", function(){
-      if (!confirm("この課題を消しますか？取り組んだ記録も一緒に消えます。")) return;
       var id = btn.dataset.delproblem;
+      var target = null;
+      problems.forEach(function(p){ if (p.id === id) target = p; });
+      if (!target) return;
+      if (!confirm("「" + problemName(target) + "」を消しますか？取り組んだ記録も一緒に消えます。")) return;
+      target.name = problemName(target);
+      target.memo = problemMemo(target);
+      target.img = problemImg(target);
+      var orig = problemOrig(target); if (orig) target.origImg = orig;
+      target.spots = problemSpots(target);
+      try {
+        localStorage.setItem("boulderingLastDeleted", JSON.stringify({
+          problem: target,
+          attempts: loadList("boulderingAttempts").filter(function(a){ return a.problemId === id; })
+        }));
+      } catch(e){}
       var list = loadList("boulderingProblems").filter(function(p){ return p.id !== id; });
       var deletedList = loadList("boulderingDeletedProblems");
       if (deletedList.indexOf(id) === -1) deletedList.push(id);
