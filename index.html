@@ -103,6 +103,10 @@ input[type=checkbox]{width:24px;height:24px;vertical-align:middle;margin-right:8
 <section class="card">
 <h2>保存した課題</h2>
 <p class="meta">加工した写真を課題としてこのスマホに保存できます。GitHubに保存した課題もここに並びます。取り組んだ日は「今日アップ」「今日取り組んだ」「今日完登」のどれかを押すと、下の記録に残ります。</p>
+<p class="meta">GitHubへ自動保存するには、書き込み用トークンを貼ってください（スマホには保存されません）。</p>
+<input type="password" id="ghToken" placeholder="GitHubトークン（github_pat_...）" autocomplete="off">
+<button class="sub" id="ghCheck">接続確認</button>
+<span class="meta" id="ghStatus"></span>
 <div id="undoBox"></div>
 <p><button class="sub" id="exportData">保存データを書き出す（GitHubへ移す用）</button></p>
 <p class="meta">課題にチェックを入れて、下のボタンを押すとその日の記録になります。</p>
@@ -354,6 +358,51 @@ var GITHUB_PROBLEMS = [
 // 例: {id:"gh-at-1", problemId:"gh-2026-12-30-1", date:"2026-12-30", kind:"cleared", cleared:true}
 var GITHUB_ATTEMPTS = [
 ];
+var GH_DATA = {problems: [], attempts: []};
+var GH_DATA_SHA = null;
+function ghToken(){ return document.getElementById("ghToken").value.trim(); }
+function ghHeaders(){
+  return {"Authorization":"Bearer " + ghToken(),
+    "Accept":"application/vnd.github+json",
+    "X-GitHub-Api-Version":"2022-11-28"};
+}
+function b64encodeUtf8(str){ return btoa(unescape(encodeURIComponent(str))); }
+function b64decodeUtf8(str){ return decodeURIComponent(escape(atob(str.replace(/\n/g,"")))); }
+function ghGetFile(path){
+  return fetch("https://api.github.com/repos/nwckami320/bouldering-log/contents/" + path,
+    {headers: ghHeaders()}).then(function(r){
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error("GitHub取得エラー " + r.status);
+      return r.json();
+    });
+}
+function ghPutFile(path, base64, message, sha){
+  var body = {message: message, content: base64, branch: "main"};
+  if (sha) body.sha = sha;
+  return fetch("https://api.github.com/repos/nwckami320/bouldering-log/contents/" + path,
+    {method:"PUT", headers: ghHeaders(), body: JSON.stringify(body)}).then(function(r){
+      if (!r.ok) return r.text().then(function(t){ throw new Error("GitHub保存エラー " + r.status + " " + t.slice(0,120)); });
+      return r.json();
+    });
+}
+function ghLoadData(){
+  return fetch("https://raw.githubusercontent.com/nwckami320/bouldering-log/main/data.json?t=" + Date.now())
+    .then(function(r){ if (!r.ok) return {problems:[],attempts:[]}; return r.json(); })
+    .then(function(d){
+      GH_DATA = {problems: d.problems || [], attempts: d.attempts || []};
+      renderProblems();
+    }).catch(function(){});
+}
+function ghSaveData(message){
+  return ghGetFile("data.json").then(function(cur){
+    return ghPutFile("data.json", b64encodeUtf8(JSON.stringify(GH_DATA, null, 2)),
+      message, cur ? cur.sha : null);
+  });
+}
+function requireToken(){
+  if (!ghToken()){ alert("先にGitHubトークンを貼ってください。"); return false; }
+  return true;
+}
 
 // 保存先は容量の大きいIndexedDB。読み込み済みデータをメモリに持ち、変更を書き戻す。
 var DB_CACHE = {};
@@ -446,10 +495,10 @@ function problemMemo(pr){
 }
 function renderProblems(){
   var deleted = loadList("boulderingDeletedProblems");
-  var problems = GITHUB_PROBLEMS.concat(loadList("boulderingProblems").map(function(p){
+  var problems = GH_DATA.problems.concat(GITHUB_PROBLEMS).concat(loadList("boulderingProblems").map(function(p){
     p.local = true; return p;
   })).filter(function(p){ return deleted.indexOf(p.id) === -1; });
-  var attempts = GITHUB_ATTEMPTS.concat(loadList("boulderingAttempts"));
+  var attempts = GH_DATA.attempts.concat(GITHUB_ATTEMPTS).concat(loadList("boulderingAttempts"));
   var box = document.getElementById("savedProblems");
   box.innerHTML = problems.length ? problems.slice().reverse().map(function(pr){
     return "<div class='problemRow'>" +
@@ -515,16 +564,16 @@ function renderProblems(){
     btn.onclick = function(){
       var checked = Array.prototype.slice.call(box.querySelectorAll("[data-select]:checked"));
       if (!checked.length){ alert("課題にチェックを入れてください。"); return; }
-      var list = loadList("boulderingAttempts");
+      if (!requireToken()) return;
       checked.forEach(function(cb){
-        list.push({id: Date.now() + "-" + Math.random().toString(36).slice(2,9),
+        GH_DATA.attempts.push({id: "at-" + Date.now() + "-" + Math.random().toString(36).slice(2,9),
           problemId: cb.dataset.select, date: todayStr(),
           kind: btn.dataset.bulk, cleared: btn.dataset.bulk === "cleared"});
       });
-      if (storeList("boulderingAttempts", list)){
+      ghSaveData("取り組んだ記録を追加").then(function(){
         renderProblems();
-        alert(checked.length + "件を記録しました。");
-      }
+        alert(checked.length + "件をGitHubに記録しました。");
+      }).catch(function(e){ alert(e.message); ghLoadData(); });
     };
   });
   Array.prototype.forEach.call(box.querySelectorAll("[data-attempt]"), function(btn){
@@ -677,17 +726,23 @@ function spotsNorm(){
 }
 document.getElementById("saveProblem").addEventListener("click", function(){
   if (!origData){ alert("先に写真を選んでください。"); return; }
+  if (!requireToken()) return;
   applyFilter();
-  var list = loadList("boulderingProblems");
-  list.push({id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
-    name: document.getElementById("problemName").value.trim(),
-    img: canvasDataURL(900), origImg: origDataURL(1200),
-    spots: spotsNorm(), savedDate: todayStr()});
-  if (storeList("boulderingProblems", list)){
+  var id = "gh-" + Date.now() + "-" + Math.random().toString(36).slice(2,7);
+  var imgB64 = canvasDataURL(900).split(",")[1];
+  var origB64 = origDataURL(1200).split(",")[1];
+  var name = document.getElementById("problemName").value.trim();
+  ghPutFile("photos/" + id + ".jpg", imgB64, "課題写真を追加 " + id)
+  .then(function(){ return ghPutFile("photos/" + id + "-orig.jpg", origB64, "課題の元写真を追加 " + id); })
+  .then(function(){
+    GH_DATA.problems.push({id:id, name:name, img:"photos/" + id + ".jpg",
+      origImg:"photos/" + id + "-orig.jpg", spots:spotsNorm(), savedDate:todayStr()});
+    return ghSaveData("課題を追加 " + (name || id));
+  }).then(function(){
     document.getElementById("problemName").value = "";
     renderProblems();
-    alert("課題として保存しました。下の「保存した課題」に入っています。");
-  }
+    alert("GitHubに保存しました。下の「保存した課題」に入っています。");
+  }).catch(function(e){ alert(e.message); ghLoadData(); });
 });
 document.getElementById("saveEdit").addEventListener("click", function(){
   if (!editingId || !origData) return;
@@ -695,6 +750,26 @@ document.getElementById("saveEdit").addEventListener("click", function(){
   var newImg = canvasDataURL(900);
   var newOrig = origDataURL(1200);
   var newSpots = spotsNorm();
+  var ghPr = null;
+  GH_DATA.problems.forEach(function(p){ if (p.id === editingId) ghPr = p; });
+  if (ghPr){
+    if (!requireToken()) return;
+    ghGetFile(ghPr.img).then(function(cur){
+      return ghPutFile(ghPr.img, newImg.split(",")[1], "課題写真を修正 " + ghPr.id, cur ? cur.sha : null);
+    }).then(function(){ return ghGetFile(ghPr.origImg); })
+    .then(function(cur){
+      return ghPutFile(ghPr.origImg, newOrig.split(",")[1], "課題の元写真を修正 " + ghPr.id, cur ? cur.sha : null);
+    }).then(function(){
+      ghPr.spots = newSpots;
+      return ghSaveData("ホールドを修正 " + ghPr.id);
+    }).then(function(){
+      editingId = null;
+      document.getElementById("saveEdit").style.display = "none";
+      renderProblems();
+      alert("修正をGitHubに保存しました。");
+    }).catch(function(e){ alert(e.message); ghLoadData(); });
+    return;
+  }
   var list = loadList("boulderingProblems");
   var found = false;
   list.forEach(function(p){
@@ -729,7 +804,17 @@ document.getElementById("exportData").addEventListener("click", function(){
   a.click();
   URL.revokeObjectURL(a.href);
 });
-initDB(function(){ renderProblems(); });
+document.getElementById("ghCheck").addEventListener("click", function(){
+  if (!requireToken()) return;
+  fetch("https://api.github.com/repos/nwckami320/bouldering-log", {headers: ghHeaders()})
+    .then(function(r){
+      document.getElementById("ghStatus").textContent =
+        r.ok ? "接続できました。自動保存できます。" : "接続できません（" + r.status + "）。トークンを確認してください。";
+    }).catch(function(e){
+      document.getElementById("ghStatus").textContent = "接続エラー: " + e.message;
+    });
+});
+initDB(function(){ renderProblems(); ghLoadData(); });
 </script>
 </body>
 </html>
