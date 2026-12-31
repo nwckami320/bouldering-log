@@ -542,12 +542,20 @@ function renderProblems(){
     var pr = null;
     problems.forEach(function(p){ if (p.id === at.problemId) pr = p; });
     return "<div class='record'>" +
-      (pr ? "<img src='" + problemImg(pr) + "' alt='取り組んだ課題'>" : "") +
       (pr ? "<p><b>" + esc(problemName(pr)) + "</b></p>" : "") +
       "<p><span class='tag'>" + at.date + "</span>" +
       "<span class='tag'>" + (at.kind === "warmup" ? "アップ" : (at.cleared ? "完登" : "取り組んだ")) + "</span></p>" +
+      (pr ? "<button class='sub' data-showattemptphoto='" + at.id + "'>写真</button>" +
+        "<div data-attemptphotobox='" + at.id + "' style='display:none'>" +
+        "<img src='" + problemImg(pr) + "' alt='取り組んだ課題'></div>" : "") +
       "<button class='sub' data-delattempt='" + at.id + "'>この記録を消す</button></div>";
   }).join("") : "<p class='meta'>まだ記録がありません。</p>";
+  Array.prototype.forEach.call(abox.querySelectorAll("[data-showattemptphoto]"), function(btn){
+    btn.addEventListener("click", function(){
+      var el = abox.querySelector("[data-attemptphotobox='" + btn.dataset.showattemptphoto + "']");
+      el.style.display = (el.style.display === "none") ? "" : "none";
+    });
+  });
   Array.prototype.forEach.call(box.querySelectorAll("[data-showphoto]"), function(btn){
     btn.addEventListener("click", function(){
       var el = box.querySelector("[data-photobox='" + btn.dataset.showphoto + "']");
