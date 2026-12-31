@@ -501,7 +501,17 @@ function renderProblems(){
   })).filter(function(p){ return deleted.indexOf(p.id) === -1; });
   var attempts = GH_DATA.attempts.concat(GITHUB_ATTEMPTS).concat(loadList("boulderingAttempts"));
   var box = document.getElementById("savedProblems");
-  box.innerHTML = problems.length ? problems.slice().reverse().map(function(pr){
+  function categoryOf(pr){
+    var n = problemName(pr).replace(/[0-9０-９\s]+$/, "");
+    return n || "その他";
+  }
+  var byCat = {}, catOrder = [];
+  problems.slice().reverse().forEach(function(pr){
+    var c = categoryOf(pr);
+    if (!byCat[c]){ byCat[c] = []; catOrder.push(c); }
+    byCat[c].push(pr);
+  });
+  function problemHtml(pr){
     return "<div class='problemRow'>" +
       "<label><input type='checkbox' data-select='" + pr.id + "'><b>" + esc(problemName(pr)) + "</b></label>" +
       (problemMemo(pr) ? " <span class='meta'>" + esc(problemMemo(pr)) + "</span>" : "") +
@@ -519,7 +529,19 @@ function renderProblems(){
       (pr.local ? "" : "<span class='tag'>GitHub保存</span>") + "</p>" +
       "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button>" +
       "</div></div>";
+  }
+  box.innerHTML = problems.length ? catOrder.map(function(c){
+    return "<p><button class='sub' data-showcat='" + esc(c) + "'>" + esc(c) +
+      "（" + byCat[c].length + "件）</button></p>" +
+      "<div data-catbox='" + esc(c) + "' style='display:none'>" +
+      byCat[c].map(problemHtml).join("") + "</div>";
   }).join("") : "<p class='meta'>まだ保存した課題がありません。上の加工で写真を作って「課題として保存」を押してください。</p>";
+  Array.prototype.forEach.call(box.querySelectorAll("[data-showcat]"), function(btn){
+    btn.addEventListener("click", function(){
+      var el = box.querySelector("[data-catbox='" + btn.dataset.showcat + "']");
+      el.style.display = (el.style.display === "none") ? "" : "none";
+    });
+  });
   var undo = null;
   undo = DB_CACHE["boulderingLastDeleted"] || null;
   var ubox = document.getElementById("undoBox");
