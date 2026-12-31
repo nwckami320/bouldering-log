@@ -337,13 +337,6 @@
   ],
   "attempts": [
     {
-      "id": "at-1798715704186-89lz9gx",
-      "problemId": "1798635352002-a2vsy",
-      "date": "2026-12-31",
-      "kind": "cleared",
-      "cleared": true
-    },
-    {
       "id": "at-1798720040360-4aeen03",
       "problemId": "1798635352002-a2vsy",
       "date": "2026-12-30",
