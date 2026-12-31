@@ -109,11 +109,12 @@ input[type=checkbox]{width:24px;height:24px;vertical-align:middle;margin-right:8
 <span class="meta" id="ghStatus"></span>
 <div id="undoBox"></div>
 <p><button class="sub" id="exportData">保存データを書き出す（GitHubへ移す用）</button></p>
-<p class="meta">課題にチェックを入れて、下のボタンを押すとその日の記録になります。</p>
+<p class="meta">課題にチェックを入れて、日付を選んで下のボタンを押すと、その日の記録になります。</p>
+<label>日付 <input type="date" id="attemptDate"></label>
 <div>
-<button class="sub" data-bulk="warmup">チェックした課題を今日アップ</button>
-<button class="sub" data-bulk="attempt">チェックした課題を今日取り組んだ</button>
-<button data-bulk="cleared">チェックした課題を今日完登</button>
+<button class="sub" data-bulk="warmup">チェックした課題をアップ</button>
+<button class="sub" data-bulk="attempt">チェックした課題を取り組んだ</button>
+<button data-bulk="cleared">チェックした課題を完登</button>
 </div>
 <div id="savedProblems"></div>
 <h2 style="margin-top:16px">取り組んだ記録</h2>
@@ -538,18 +539,30 @@ function renderProblems(){
     renderProblems();
   });
   var abox = document.getElementById("attempts");
-  abox.innerHTML = attempts.length ? attempts.slice().reverse().map(function(at){
-    var pr = null;
-    problems.forEach(function(p){ if (p.id === at.problemId) pr = p; });
-    return "<div class='record'>" +
-      (pr ? "<p><b>" + esc(problemName(pr)) + "</b></p>" : "") +
-      "<p><span class='tag'>" + at.date + "</span>" +
-      "<span class='tag'>" + (at.kind === "warmup" ? "アップ" : (at.cleared ? "完登" : "取り組んだ")) + "</span></p>" +
-      (pr ? "<button class='sub' data-showattemptphoto='" + at.id + "'>写真</button>" +
-        "<div data-attemptphotobox='" + at.id + "' style='display:none'>" +
-        "<img src='" + problemImg(pr) + "' alt='取り組んだ課題'></div>" : "") +
-      "<button class='sub' data-delattempt='" + at.id + "'>この記録を消す</button></div>";
+  var byDate = {};
+  attempts.forEach(function(at){ (byDate[at.date] = byDate[at.date] || []).push(at); });
+  var dates = Object.keys(byDate).sort().reverse();
+  abox.innerHTML = dates.length ? dates.map(function(d){
+    var items = byDate[d].slice().reverse().map(function(at){
+      var pr = null;
+      problems.forEach(function(p){ if (p.id === at.problemId) pr = p; });
+      return "<div class='record'>" +
+        (pr ? "<p><b>" + esc(problemName(pr)) + "</b></p>" : "") +
+        "<p><span class='tag'>" + (at.kind === "warmup" ? "アップ" : (at.cleared ? "完登" : "取り組んだ")) + "</span></p>" +
+        (pr ? "<button class='sub' data-showattemptphoto='" + at.id + "'>写真</button>" +
+          "<div data-attemptphotobox='" + at.id + "' style='display:none'>" +
+          "<img src='" + problemImg(pr) + "' alt='取り組んだ課題'></div>" : "") +
+        "<button class='sub' data-delattempt='" + at.id + "'>この記録を消す</button></div>";
+    }).join("");
+    return "<p><button class='sub' data-showdate='" + d + "'>" + d + "（" + byDate[d].length + "件）</button></p>" +
+      "<div data-datebox='" + d + "' style='display:none'>" + items + "</div>";
   }).join("") : "<p class='meta'>まだ記録がありません。</p>";
+  Array.prototype.forEach.call(abox.querySelectorAll("[data-showdate]"), function(btn){
+    btn.addEventListener("click", function(){
+      var el = abox.querySelector("[data-datebox='" + btn.dataset.showdate + "']");
+      el.style.display = (el.style.display === "none") ? "" : "none";
+    });
+  });
   Array.prototype.forEach.call(abox.querySelectorAll("[data-showattemptphoto]"), function(btn){
     btn.addEventListener("click", function(){
       var el = abox.querySelector("[data-attemptphotobox='" + btn.dataset.showattemptphoto + "']");
@@ -575,7 +588,8 @@ function renderProblems(){
       if (!requireToken()) return;
       checked.forEach(function(cb){
         GH_DATA.attempts.push({id: "at-" + Date.now() + "-" + Math.random().toString(36).slice(2,9),
-          problemId: cb.dataset.select, date: todayStr(),
+          problemId: cb.dataset.select,
+          date: document.getElementById("attemptDate").value || todayStr(),
           kind: btn.dataset.bulk, cleared: btn.dataset.bulk === "cleared"});
       });
       ghSaveData("取り組んだ記録を追加").then(function(){
@@ -822,6 +836,7 @@ document.getElementById("ghCheck").addEventListener("click", function(){
       document.getElementById("ghStatus").textContent = "接続エラー: " + e.message;
     });
 });
+document.getElementById("attemptDate").value = todayStr();
 initDB(function(){ renderProblems(); ghLoadData(); });
 </script>
 </body>
