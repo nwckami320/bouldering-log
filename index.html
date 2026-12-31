@@ -530,6 +530,15 @@ function renderProblems(){
       "<button class='sub' data-delproblem='" + pr.id + "'>課題を消す</button>" +
       "</div></div>";
   }
+  function numberOf(pr){
+    var m = problemName(pr).match(/([0-9０-９]+)\s*$/);
+    return m ? parseInt(m[1].replace(/[０-９]/g, function(ch){
+      return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+    }), 10) : 9999;
+  }
+  catOrder.forEach(function(c){
+    byCat[c].sort(function(a, b){ return numberOf(a) - numberOf(b); });
+  });
   box.innerHTML = problems.length ? catOrder.map(function(c){
     return "<p><button class='sub' data-showcat='" + esc(c) + "'>" + esc(c) +
       "（" + byCat[c].length + "件）</button></p>" +
