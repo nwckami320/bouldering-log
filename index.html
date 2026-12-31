@@ -26,7 +26,8 @@ input[type=checkbox]{width:24px;height:24px;vertical-align:middle;margin-right:8
 </style>
 </head>
 <body>
-<header><h1>ボルダリング記録と強化計画</h1></header>
+<header><h1>ボルダリング記録と強化計画</h1>
+<p><button class="sub" id="reloadPage">ページを更新</button></p></header>
 <main>
 <section class="card">
 <h2>強くなるためのトレーニング</h2>
@@ -877,6 +878,9 @@ document.getElementById("ghCheck").addEventListener("click", function(){
     }).catch(function(e){
       document.getElementById("ghStatus").textContent = "接続エラー: " + e.message;
     });
+});
+document.getElementById("reloadPage").addEventListener("click", function(){
+  location.href = location.pathname + "?v=" + Date.now();
 });
 document.getElementById("attemptDate").value = todayStr();
 initDB(function(){ renderProblems(); ghLoadData(); });
