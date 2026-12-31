@@ -716,7 +716,18 @@ function renderProblems(){
   });
   Array.prototype.forEach.call(abox.querySelectorAll("[data-delattempt]"), function(btn){
     btn.addEventListener("click", function(){
-      var list = loadList("boulderingAttempts").filter(function(a){ return a.id !== btn.dataset.delattempt; });
+      var id = btn.dataset.delattempt;
+      var inGh = GH_DATA.attempts.some(function(a){ return a.id === id; });
+      if (inGh){
+        if (!requireToken()) return;
+        GH_DATA.attempts = GH_DATA.attempts.filter(function(a){ return a.id !== id; });
+        ghSaveData("取り組んだ記録を削除").then(function(){
+          renderProblems();
+          alert("記録を消しました。");
+        }).catch(function(e){ alert(e.message); ghLoadData(); });
+        return;
+      }
+      var list = loadList("boulderingAttempts").filter(function(a){ return a.id !== id; });
       if (storeList("boulderingAttempts", list)) renderProblems();
     });
   });
